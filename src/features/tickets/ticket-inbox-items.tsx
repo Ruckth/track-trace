@@ -18,6 +18,9 @@ import { useInboxCopy } from "./inbox-copy";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
 import type { InboxProps } from "./ticket-inbox";
 import { useStaffInbox } from "./adapters/inbox";
+import { PushSettings } from "./push-settings";
+import { keepDevice } from "./push-device";
+import { usePushRenew } from "./adapters/push";
 
 type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
@@ -29,6 +32,9 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   const nudgeCopy = useInboxCopy();
   const now = useMinute();
   const [saving, setSaving] = useState(false);
+  // Carries notifications on after a sign-in ran out, and in the language in use now.
+  const renew = usePushRenew();
+  useEffect(() => { void keepDevice(endpoint => renew({ endpoint, language })).catch(() => undefined); }, [renew, language]);
   const tickets = inboxTickets(items.results);
   const { status, loadMore } = items;
   const canLoadMore = status === "CanLoadMore";
@@ -39,6 +45,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
     : item.kind === "line_question" ? item.line === "unanswered" ? nudgeCopy.unanswered : nudgeCopy.lineQuestion
     : item.kind === "cannot_work" ? nudgeCopy.cannotWork
+    : item.kind === "untaken" || item.kind === "untaken_owner" ? nudgeCopy.untaken
     : item.kind === "reports_ready" ? nudgeCopy.sendReports
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
@@ -87,7 +94,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
         }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
       </div>}
     </section>
-    <Disclosure className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
+    <Disclosure lazy className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
       {(["intake", "assignment", "reply", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);
@@ -95,6 +102,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
           catch (error) { toast.error(localizeError(error, t)); }
           setSaving(false);
         }}>{category === "nudge" ? nudgeCopy.setting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+      <PushSettings />
     </Disclosure>
   </div>;
 }

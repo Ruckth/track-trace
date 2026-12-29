@@ -14,6 +14,9 @@ export type InboxProps = { projectId: Id<"projects">; projectKey: string; openTi
 
 const InboxItems = lazyWithPreload(() => import("./ticket-inbox-items").then(module => module.InboxItems));
 
+// Takes a tap on a notification in this tab, from the moment the staff workspace is here.
+void import("./push-device");
+
 /** The staff inbox: one row per Ticket, with the number of unread ones on its button. */
 export function TicketInbox(props: InboxProps) {
   const unread = useStaffUnread(props.projectId);
