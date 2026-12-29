@@ -20,7 +20,7 @@ export function staffPreferences(ctx: Reader, projectId: Id<"projects">, staffId
     q => q.eq("projectId", projectId).eq("staffId", staffId)).unique();
 }
 
-const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration", nudge: "nudgeGeneration" } as const;
+const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration", nudge: "nudgeGeneration", mention: "mentionGeneration" } as const;
 const generation = (preference: Preference, category: Category) => preference?.[generationField[category]] ?? 0;
 export const categoryEnabled = (preference: Preference, category: Category) => preference?.[category] !== false;
 
@@ -38,7 +38,8 @@ export async function setStaffPreference(ctx: MutationCtx, projectId: Id<"projec
   if (categoryEnabled(preference, category) === enabled) return;
   const next = {
     intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"),
-    reply: categoryEnabled(preference, "reply"), nudge: categoryEnabled(preference, "nudge"), [category]: enabled,
+    reply: categoryEnabled(preference, "reply"), nudge: categoryEnabled(preference, "nudge"),
+    mention: categoryEnabled(preference, "mention"), [category]: enabled,
     [generationField[category]]: generation(preference, category) + 1,
   };
   if (preference) await ctx.db.patch(preference._id, next);
@@ -55,6 +56,19 @@ export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, s
   await addItem(ctx, {
     projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "assignment", staffId, assignmentEventId: eventId,
     visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "assignment"),
+    ...epochStamp(await inboxEpoch(ctx)),
+  });
+}
+
+/** A team note names this person. The caller alerts each person once for a note. */
+export async function notifyMention(ctx: MutationCtx, ticket: Doc<"tickets">, staffId: string, noteId: Id<"ticketNotes">) {
+  const preference = await staffPreferences(ctx, ticket.projectId, staffId);
+  if (!categoryEnabled(preference, "mention")) return;
+  const project = await activeDeploymentProject(ctx, ticket.projectId);
+  if (!project) return;
+  await addItem(ctx, {
+    projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "mention", staffId, noteId,
+    visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "mention"),
     ...epochStamp(await inboxEpoch(ctx)),
   });
 }
@@ -347,6 +361,11 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     if (!ticket || ticket.projectId !== item.projectId || ticket.lifecycle !== "active" ||
       (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
     if (item.category === "nudge" && await staleNudge(ctx, item, ticket)) return null;
+    // Gone while the note is deleted or no longer names them; Undo brings it back.
+    if (item.category === "mention") {
+      const note = await ctx.db.get(item.noteId!);
+      if (!note || note.deletedAt !== undefined || !note.mentions.includes(staffId)) return null;
+    }
     if ((item.category === "reply" || item.category === "nudge") && ticket.assigneeStaffId !== staffId) {
       // With an active assignee only they see it; otherwise the current intake team does.
       if (ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active) return null;

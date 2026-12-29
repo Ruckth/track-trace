@@ -14,6 +14,7 @@ import { customerReportTables } from "./customer_report_schema";
 import { lineReadyTables } from "./line_ready_schema";
 
 import { defineSchema, defineTable } from "convex/server";
+import { noteTables } from "./note_schema";
 import { pushTables } from "./push_schema";
 import { v } from "convex/values";
 import { T3_DOCTOR_AUDIENCE, T3_TICKET_AUDIENCE } from "../shared/t3-doctor";
@@ -190,6 +191,7 @@ export default defineSchema({
   ...lineReadyTables,
   ...askTables,
   ...pushTables,
+  ...noteTables,
 
   projectIntakeStaff: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
@@ -199,6 +201,7 @@ export default defineSchema({
     projectId: v.id("projects"), staffId: v.string(), intake: v.boolean(), assignment: v.boolean(),
     intakeGeneration: v.optional(v.number()), assignmentGeneration: v.optional(v.number()),
     reply: v.optional(v.boolean()), replyGeneration: v.optional(v.number()),
+    mention: v.optional(v.boolean()), mentionGeneration: v.optional(v.number()),
     nudge: v.optional(v.boolean()), nudgeGeneration: v.optional(v.number()),
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
@@ -208,7 +211,9 @@ export default defineSchema({
     ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")), reportMonth: v.optional(v.number()),
     // A customer's question in LINE that waits for an answer.
     questionId: v.optional(v.id("lineQuestions")),
-    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
+    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge"), v.literal("mention")),
+    // Set on `mention` items only: the team note that names this person.
+    noteId: v.optional(v.id("ticketNotes")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
     // Set on `nudge` items only, with the planned day it is about.
