@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, Columns3, FolderPlus, HeartPulse, List, LogOut, MoreHorizontal, Plug, Route, Search, Settings2, Sun, Table2, Tickets, Users, UserCog, X } from "lucide-react";
+import { BookOpen, Archive, Columns3, FolderPlus, HeartPulse, List, LogOut, MoreHorizontal, Plug, Route, Search, Settings2, Sun, Table2, Tickets, Users, UserCog, X } from "lucide-react";
 import { LanguageMenuGroup } from "@/components/language-menu";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -17,7 +17,7 @@ import type { ProjectSummary } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type { ListView } from "./use-workspace-navigation";
 
-export type ProjectTool = "project" | "members" | "health" | "team" | "t3" | "routing" | "line" | "reports";
+export type ProjectTool = "project" | "members" | "health" | "team" | "t3" | "routing" | "line" | "reports" | "answers";
 
 export function StaffViewSwitcher({ view, archived, onSelect }: { view: ListView; archived: boolean; onSelect: (view: ListView) => void }) {
   const { t } = useI18n();
@@ -104,6 +104,7 @@ export function StaffWorkspaceNavigation({ shop, inbox, search, searchQuery = ""
             {current && <DropdownMenuItem onClick={() => selectTool("members")}><Users aria-hidden />{t("projectMembers")}</DropdownMenuItem>}
             {current && <DropdownMenuItem onClick={() => selectTool("routing")}><Route aria-hidden />{routingCopy.routing}</DropdownMenuItem>}
             {current && <DropdownMenuItem onClick={() => selectTool("reports")}><Tickets aria-hidden />{s.monthlyReports}</DropdownMenuItem>}
+            {current && <DropdownMenuItem onClick={() => selectTool("answers")}><BookOpen aria-hidden />{s.readyAnswers}</DropdownMenuItem>}
             {current && lineEnabled && <DropdownMenuItem onClick={() => selectTool("line")}><Plug aria-hidden />LINE</DropdownMenuItem>}
             {owner && legacyToolsEnabled && <DropdownMenuItem onClick={() => selectTool("project")}><FolderPlus aria-hidden />{t("newProject")}</DropdownMenuItem>}
           </DropdownMenuGroup>;

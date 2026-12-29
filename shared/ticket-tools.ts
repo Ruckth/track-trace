@@ -151,6 +151,18 @@ export const OPERATIONS: readonly Operation[] = [
     },
   }),
   operation({
+    name: "note", writes: true, summary: "Team note: staff only, never sent. @Name alerts them.",
+    fields: {
+      ticket: TICKET,
+      body: { type: "string", required: true, positional: true, description: "Note text." },
+      "request-id": REQUEST_ID,
+    },
+    run: async (tickets, { ticket, body, "request-id": requestId }) => {
+      const { ref, created } = await tickets.note(ticket as string, body as string, requestId as string | undefined);
+      return created ? `team note saved on ${ref}` : `already saved on ${ref}; nothing was changed`;
+    },
+  }),
+  operation({
     name: "reply", writes: true, summary: "Send a message to the customer on a Ticket. Only when the user asked for it.",
     fields: {
       ticket: TICKET,

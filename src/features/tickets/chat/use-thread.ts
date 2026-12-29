@@ -53,7 +53,7 @@ function threadOf({ ticket, role, words, results, complete, outgoing, progress, 
   });
   const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
   /** A waiting question is read aloud when it comes, as a message is. */
-  return { shown, asked: results.find(message => message.ask && !shown.includes(message)), entries, days };
+  return { shown, asked: results.find(message => message.ask && !shown.includes(message)), entries, days, lines };
 }
 
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
@@ -94,7 +94,7 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
     : undefined;
 
   const words = ticketHistoryCopy[language];
-  const { shown, asked, entries, days } = threadOf({ ticket, role, words, results: messages.results, complete, outgoing, progress, newFrom });
+  const { shown, asked, entries, days, lines } = threadOf({ ticket, role, words, results: messages.results, complete, outgoing, progress, newFrom });
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);
@@ -114,7 +114,7 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
   }
 
   return {
-    messages, send, draft, state, loading, complete, writable, canQuote, shown, asked, entries, days, justSent, arrived, needsAnswer, currentAnswer, question, quote,
+    messages, send, draft, state, loading, complete, writable, canQuote, shown, asked, entries, days, lines, justSent, arrived, needsAnswer, currentAnswer, question, quote,
     /** Binds what is written to the question that is open now. */
     answer: () => {
       draft.update({ answer: currentAnswer });

@@ -62,6 +62,7 @@ import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
+const ReadyAnswersDialog = lazy(() => import("@/features/line/ready-answers-dialog").then(module => ({ default: module.ReadyAnswersDialog })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
@@ -339,11 +340,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (selectedId && !snapshot.current.includes(selectedId) && order.includes(selectedId)) snapshot.current = order;
   }, [selectedId, order]);
   const { previous, next } = queueNeighbors(selectedId, order, snapshot.current);
-  const onSelect = (id: TicketId, section?: "media" | "reply") => {
+  const onSelect = (id: TicketId, section?: "media" | "reply", note?: string) => {
     focusSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (project) returnPoint.current = { project: project.key, id, scroll: window.scrollY };
     snapshot.current = currentOrder.current;
-    withSearch(() => { void nav.openTicket(id, section); });
+    withSearch(() => { void nav.openTicket(id, section, undefined, note); });
   };
   const focusFirst = (id: TicketId) => {
     snapshot.current = currentOrder.current;
@@ -436,7 +437,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
     onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
-    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
+    initialSection={nav.section} note={nav.note} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;
@@ -575,6 +576,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </Suspense>}
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
+    {tool === "answers" && project && <Suspense><ReadyAnswersDialog project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "members" && project && <Suspense><Customers project={project} owner={owner} first={shownCustomer} close={() => setTool(null)}
       showTickets={id => { setTool(null); chooseCustomer(id); }} openTicket={id => { setTool(null); onSelect(id); }} /></Suspense>}

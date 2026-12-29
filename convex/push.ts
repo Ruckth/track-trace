@@ -161,7 +161,7 @@ async function words(ctx: QueryCtx, item: Doc<"staffInbox">, ticket: Doc<"ticket
     return { title: kind, body: projectKey, url: `${line ? "/staff/settings/line" : "/staff"}?project=${projectKey}` };
   }
   const reference = formatTicketNumber(ticket.ticketNumber, projectKey);
-  const url = `/staff?project=${projectKey}&ticket=${ticket._id}`;
+  const url = `/staff?project=${projectKey}&ticket=${ticket._id}${item.noteId ? `&note=${item.noteId}` : ""}`;
   return ticket.routingClassification?.restricted === true || ticket.lifecycle !== "active" ? { title: reference, body: "", url }
     : { title: `${reference} · ${short(ticket.title)}`, body: kind, url };
 }

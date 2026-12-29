@@ -20,6 +20,8 @@ export type WorkspaceSearch = {
   archived?: true;
   lane?: typeof workspaceStatuses[number];
   panel?: "health";
+  /** Staff only: the team note an alert points at. */
+  note?: string;
   /** Customer only: the open question set, answered over its issue. */
   ask?: string;
   /** The page shown over its Ticket. */
@@ -56,6 +58,7 @@ const staffSearch = {
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
   panel: oneOf("health"),
+  note: id,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 // Old `?filter=` links still open the home list; the parameter is dropped.
 const customerSearch = { ...commonSearch, ask: id } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };

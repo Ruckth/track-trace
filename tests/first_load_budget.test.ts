@@ -16,13 +16,15 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 const FIRST_SCRIPT_BYTES = 113_900;
 // Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
 // A member of staff who switches account on a customer invitation also ends notifications in this browser (+0.1 KB, and 0.3 KB of room).
-const SIGN_IN_BYTES = 243_850;
+// The Thai of the whole app is one file that loads with sign-in, so Today and ticking several add here (+0.45 KB, and 0.3 KB of room).
+const SIGN_IN_BYTES = 244_200;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
 // A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
-const CUSTOMER_WORKSPACE_BYTES = 74_600;
+// Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
+const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
 const STAFF_WORKSPACE_BYTES = 106_800;
 // What a customer's first issue adds to the list: the chat and everything around it.
