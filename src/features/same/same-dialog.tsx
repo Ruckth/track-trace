@@ -36,6 +36,8 @@ function Page({ view, onOpenTicket }: { view: SharedView; onOpenTicket?: (id: Id
   const [error, setError] = useState("");
   const cameBack = view.tickets.filter(ticket => ticket.cameBack && !ticket.archived).length;
   const anchor = view.tickets.find(ticket => !ticket.archived);
+  // Nothing goes to a resolved Ticket, so with none open there is nothing to do for all.
+  const open = view.tickets.some(ticket => !ticket.archived && ticket.status !== "done");
   const run = (action: () => Promise<unknown>) => { setError(""); void action().catch(failure => setError(copy.say(failure))); };
 
   function takeOut(ticket: SharedTicket) {
@@ -86,7 +88,7 @@ function Page({ view, onOpenTicket }: { view: SharedView; onOpenTicket?: (id: Id
         <Button type="button" variant="ghost" onClick={() => setAdding(false)}>{copy.back}</Button>
       </div> : <div className="flex flex-wrap gap-1.5">
         {anchor && <>
-          {(["reply", "day", "fixed"] as const).map(next => <Button key={next} type="button" variant={next === "fixed" ? "default" : "outline"} onClick={() => setKind(next)}>{copy[next]}</Button>)}
+          {open && (["reply", "day", "fixed"] as const).map(next => <Button key={next} type="button" variant={next === "fixed" ? "default" : "outline"} onClick={() => setKind(next)}>{copy[next]}</Button>)}
           <Button type="button" variant="ghost" onClick={() => setAdding(true)}><Plus aria-hidden />{copy.addTicket}</Button>
         </>}
       </div>}
