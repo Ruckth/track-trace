@@ -636,7 +636,7 @@ test("staff alerts follow the assignee or intake team, preferences, collapse, vi
   await f.t.mutation(api.staff_inbox.setPreference, { token: TOKEN.primary, projectId: f.projectId, category: "reply", enabled: true });
   expect(await f.staffItems()).toEqual([]);
   expect(await f.t.query(api.staff_inbox.settings, { token: TOKEN.primary, projectId: f.projectId }))
-    .toEqual({ intake: true, assignment: true, reply: true, nudge: true });
+    .toEqual({ intake: true, assignment: true, reply: true, nudge: true, mention: true });
   await f.reply(TOKEN.customer, "Heard");
   expect(await f.staffItems()).toHaveLength(1);
   await f.t.run(async ctx => {

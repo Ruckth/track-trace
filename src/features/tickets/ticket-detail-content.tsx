@@ -273,7 +273,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
       {error && <Notice>{error}</Notice>}
     </div> : <TicketConversation ticket={ticket} onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
-      focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} />}
+      focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} note={props.note} />}
     <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
         aside={!mediaOpen && <>

@@ -155,6 +155,16 @@ export abstract class AgentTickets {
     return await this.send("version", defined({ project, name, ...input }));
   }
 
+  /** A note only the team sees. Idempotent per `requestId`; a failure carries the id to retry with. */
+  async note(ref: string, body: string, given?: string): Promise<AgentResult<"note"> & { requestId: string }> {
+    const requestId = this.requestId(given);
+    try {
+      return { ...await this.send("note", { ref: canonical(ref), body, requestId }), requestId };
+    } catch (error) {
+      throw error instanceof TicketCliError ? new TicketError(error, requestId) : error;
+    }
+  }
+
   /** Writes to the customer. `ask` waits for their answer; `changes` apply in the same transaction. */
   async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing" | "fixedIn"> = {}): Promise<ChangedTicket & { requestId: string }> {
     const { body, ask, link, requestId: given } = typeof input === "string" ? { body: input } as ReplyInput : input;

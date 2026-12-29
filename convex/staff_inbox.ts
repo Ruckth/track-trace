@@ -45,7 +45,7 @@ export const page = staffQuery({
         // The first words of the notice. They are erased long before the row.
         : { noticeId: found._id, title: (found.textTh ?? found.textEn)?.slice(0, 80) ?? "LINE", nextAt: found.nextAt };
       return { id: item._id, ...about,
-        category: item.category, ...(item.event ? { event: item.event } : {}),
+        category: item.category, ...(item.noteId ? { noteId: item.noteId } : {}), ...(item.event ? { event: item.event } : {}),
         ...(item.kind ? { kind: item.kind, ...(item.day === undefined ? {} : { day: item.day }) } : {}),
         read: item.readAt !== undefined, date: item._creationTime };
     }));
@@ -61,12 +61,12 @@ export const settings = staffQuery({
     await requireUsableProject(ctx, ctx.actor, args.projectId);
     const preference = await staffPreferences(ctx, args.projectId, staffId);
     return { intake: categoryEnabled(preference, "intake"), assignment: categoryEnabled(preference, "assignment"),
-      reply: categoryEnabled(preference, "reply"), nudge: categoryEnabled(preference, "nudge") };
+      reply: categoryEnabled(preference, "reply"), nudge: categoryEnabled(preference, "nudge"), mention: categoryEnabled(preference, "mention") };
   },
 });
 
 export const setPreference = staffMutation({
-  name: "staff_inbox:setPreference", args: { ...projectArgs, category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")), enabled: v.boolean() },
+  name: "staff_inbox:setPreference", args: { ...projectArgs, category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge"), v.literal("mention")), enabled: v.boolean() },
   handler: async (ctx, args) => {
     const staffId = await recipient(ctx, ctx.session);
     if (!staffId) throw new Error("NAMED_STAFF_REQUIRED");
@@ -110,7 +110,7 @@ export const unreadCount = staffQuery({
   },
 });
 
-/** Opening a Ticket reads its `reply` and `nudge` items; intake and assignment items stay. */
+/** Opening a Ticket reads its `reply`, `nudge` and `mention` items; intake and assignment items stay. */
 export const markTicketRead = staffMutation({
   name: "staff_inbox:markTicketRead", args: { ticketId: v.id("tickets") },
   handler: async (ctx, args) => {
@@ -119,7 +119,7 @@ export const markTicketRead = staffMutation({
     const rows = await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", args.ticketId)).order("desc").take(100);
     let changed = false;
     for (const item of rows) {
-      if (item.staffId !== staffId || (item.category !== "reply" && item.category !== "nudge") || item.readAt !== undefined) continue;
+      if (item.staffId !== staffId || (item.category !== "reply" && item.category !== "nudge" && item.category !== "mention") || item.readAt !== undefined) continue;
       await ctx.db.patch(item._id, { readAt: Date.now() });
       changed = true;
     }

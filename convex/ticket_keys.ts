@@ -6,6 +6,7 @@ export const overview = ticketKeyQuery({ name: "ticket_keys:overview", ...agent.
 export const find = ticketKeyQuery({ name: "ticket_keys:find", ...agent.find });
 export const read = ticketKeyQuery({ name: "ticket_keys:read", ...agent.read });
 export const change = ticketKeyMutation({ name: "ticket_keys:change", ...agent.change });
+export const note = ticketKeyMutation({ name: "ticket_keys:note", ...agent.note });
 export const create = ticketKeyMutation({ name: "ticket_keys:create", ...agent.create });
 export const version = ticketKeyMutation({ name: "ticket_keys:version", ...agent.version });
 
