@@ -2,6 +2,7 @@
  * What the LINE bot says in a customer's chat, and how it looks there. Customers
  * read "issue" (Thai "เรื่อง"), never "Ticket". Pure: no network, no database.
  */
+import { declinedClose } from "./request";
 import type { AgreedPoint } from "./agreement";
 import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
 import type { LinePeriod } from "./line-choice";
@@ -92,7 +93,7 @@ const en = {
   ...enReport,
   ...enPictures,
   ...enNewIssue,
-  working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed",
+  working: "We’re on it", waiting: "Your turn", sent: "Sent", done: "Fixed", notGoing: "Not going ahead",
   isItFixed: "We fixed this. Does it work now?", fixedYes: "Yes, it works", fixedNo: "Not yet",
   yes: "Yes", no: "No", unsure: "Not sure",
   answer: "Answer", open: "Open", questions: (count: number) => count === 1 ? "1 question" : `${count} questions`,
@@ -164,7 +165,7 @@ const th: typeof en = {
   ...thReport,
   ...thPictures,
   ...thNewIssue,
-  working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว",
+  working: "ทีมกำลังดูแล", waiting: "รอคุณตอบ", sent: "ส่งแล้ว", done: "แก้ไขแล้ว", notGoing: "ไม่ได้ทำต่อ",
   isItFixed: "ทีมแก้ไขแล้ว ใช้ได้แล้วไหม", fixedYes: "ได้แล้ว", fixedNo: "ยังไม่ได้",
   yes: "ใช่", no: "ไม่ใช่", unsure: "ไม่แน่ใจ",
   answer: "ตอบ", open: "เปิดดู", questions: count => `${count} คำถาม`,
@@ -184,6 +185,10 @@ export type LineTexts = typeof en;
 export type LineStatus = "sent" | "working" | "waiting" | "done";
 export const lineStatus = (status: "new" | "acknowledged" | "in_progress" | "waiting" | "done"): LineStatus =>
   status === "new" ? "sent" : status === "acknowledged" || status === "in_progress" ? "working" : status;
+
+/** The word for where an issue stands. A Request closed after the customer's no was not fixed. */
+export const statusWord = (texts: LineTexts, ticket: Parameters<typeof declinedClose>[0] & { status: Parameters<typeof lineStatus>[0] }) =>
+  declinedClose(ticket) ? texts.notGoing : texts[lineStatus(ticket.status)];
 
 const cut = (text: string, length: number) => {
   const characters = Array.from(text);
@@ -329,8 +334,8 @@ export const plannedNews = (texts: LineTexts, day: string, moved: boolean, reaso
   !moved ? `${texts.plannedFor(day)} ${texts.plannedHint}` : reason ? `${texts.newDay(day)}\n${texts.why(reason)}` : texts.newDay(day);
 
 /** The answer about one issue somebody asked "when?" about. `day` is in words; `told`: the team hears that somebody asked. */
-export function whenAnswer(texts: LineTexts, issue: { done: boolean; day?: string; passed?: boolean; told: boolean }) {
-  if (issue.done) return texts.done;
+export function whenAnswer(texts: LineTexts, issue: { done: boolean; day?: string; passed?: boolean; told: boolean; declined?: boolean }) {
+  if (issue.done) return issue.declined ? texts.notGoing : texts.done;
   if (issue.day && !issue.passed) return `${texts.plannedFor(issue.day)} ${texts.plannedHint}`;
   return [issue.day ? texts.dayPassed(issue.day) : texts.noDay, issue.told ? texts.toldTeam : ""].filter(Boolean).join(" ");
 }

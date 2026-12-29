@@ -49,7 +49,7 @@ function threadOf({ ticket, role, words, results, complete, outgoing, progress, 
   // The text the issue began with is its first message. Staff read it above the chat.
   if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt, name: ticket.sentBy });
   const lines = progress && progressLines(progress, {
-    since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
+    since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed", declined: ticket.declined,
   });
   const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
   /** A waiting question is read aloud when it comes, as a message is. */

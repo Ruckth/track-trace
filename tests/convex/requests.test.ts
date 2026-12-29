@@ -182,3 +182,150 @@ test("staff filter the list by kind, and nobody's unchosen Ticket drops out of p
   expect(await list("problem")).toEqual([unchosen]);
   await expect(t.query(api.tickets.pageTickets, { token: nok.token, projectId, lifecycle: "active", kind: "request", paginationOpts })).rejects.toThrow("INVALID_INPUT");
 });
+
+test("Undo gives back the price question that was open, whatever step took it away", async () => {
+  const f = await setup();
+  const { t, owner, staff, staffId } = f;
+  await f.write({ ok: true }, owner);
+  const ask = await f.askId();
+  const back = async (step: { eventId: Id<"ticketEvents"> | null; version: number }, token = owner) => {
+    expect((await t.run(({ db }) => db.get(ask)))!.state).toBe("withdrawn");
+    vi.advanceTimersByTime(1_000);
+    await t.mutation(api.quotes.undo, { token, eventId: step.eventId!, expectedVersion: step.version });
+    expect((await t.run(({ db }) => db.get(ask)))!.state).toBe("open");
+    expect(await f.ticket()).toMatchObject({ status: "waiting", kind: "request", quote: { askId: ask } });
+    vi.advanceTimersByTime(1_000);
+  };
+  vi.advanceTimersByTime(1_000);
+  // A new price by staff, a change to Problem, going on without, and the Owner's "Save and ask".
+  await back(await f.write({ baht: AMOUNT + 1 }, staff), staff);
+  await back(await t.mutation(api.quotes.setKind, { token: owner, ...await f.version(), kind: "problem" }));
+  await back(await t.mutation(api.quotes.goOn, { token: owner, ...await f.version(), reason: "Agreed by phone" }));
+  await back(await f.write({ baht: AMOUNT + 2, ok: true }, owner));
+  expect(staffId).toBeDefined();
+  // The Undo under Questions still never asks an old price again.
+  await f.write({ baht: AMOUNT + 3 });
+  const old = (await t.run(({ db }) => db.get(ask)))!;
+  await expect(t.mutation(api.asks.undoWithdraw, { token: staff, id: ask, withdrawnAt: old.withdrawnAt!, expectedVersion: (await f.ticket()).version })).rejects.toThrow("ASK_CONFLICT");
+});
+
+test("a yes on a priced page is no yes to the Request's price", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, id, projectId } = f;
+  await f.write();
+  const questions = [{ id: "start", prompt: "Go ahead with the plan?", answer: "one" as const, required: true, options: [{ id: "yes", label: "Yes" }, { id: "no", label: "No" }] }];
+  const draft = await t.mutation(api.asks.saveDraft, { token: staff, ticketId: id, title: "Plan", questions, requestId: "plan" });
+  await t.mutation(api.asks.send, { token: staff, id: draft.id, expectedRevision: draft.revision });
+  await t.run(async ({ db }) => {
+    const pageId = await db.insert("ticketPages", {
+      ticketId: id, projectId, requestId: "page", actorRole: "staff", sessionId: (await db.query("sessionAdmissions").first())!._id,
+      audience: "customer", template: "plan", title: "Plan", priced: true, folder: `pages/${"a".repeat(32)}/0123456789abcdef`, inputDigest: "digest", entryPath: "index.html",
+      manifest: [], files: [], totalBytes: 1, state: "published", expiresAt: Date.now() * 2, publishedAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    await db.patch(draft.id, { pageId });
+  });
+  await f.answer(nok.token, true, draft.id);
+  expect((await f.ticket()).quote).not.toHaveProperty("yes");
+  await f.ok(owner);
+  await expect(f.start()).rejects.toThrow("PRICE_NOT_AGREED");
+});
+
+test("another customer gets neither the yes nor the question, unless the same person goes with the Ticket", async () => {
+  const f = await setup();
+  const { t, owner, nok, som, ploy, clinic, dental, id } = f;
+  await f.write({ ok: true }, owner);
+  const ask = await f.askId();
+  await f.answer(nok.token, true);
+  // It keeps its customer and loses the person, then goes to another customer without one.
+  await f.setCustomer(id, { businessId: clinic });
+  expect((await f.ticket()).quote!.yes).toBeDefined();
+  await f.setCustomer(id, { businessId: dental });
+  const quote = (await f.ticket()).quote!;
+  expect(quote).not.toHaveProperty("yes");
+  expect(quote).not.toHaveProperty("askId");
+  await expect(t.query(api.asks.get, { token: ploy.token, id: ask })).rejects.toThrow("ASK_UNAVAILABLE");
+  const seen = [await t.query(api.asks.forTicket, { token: ploy.token, ticketId: id }), await t.query(api.conversations.page, { token: ploy.token, id, paginationOpts })];
+  expect(JSON.stringify(seen)).not.toContain(String(AMOUNT));
+  expect(JSON.stringify(seen)).not.toContain(ask);
+  // Back with its own person, it is theirs to read again.
+  await f.setCustomer(id, { businessId: clinic, personId: som.id });
+  expect((await t.query(api.asks.get, { token: som.token, id: ask })).price!.baht).toBe(AMOUNT);
+});
+
+test("a no that an Owner went past, or that a yes followed, closes as fixed; a standing no does not", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, clinic, id, projectId } = f;
+  const close = async () => t.mutation(api.tickets.updateTicketStatus, { token: staff, ...await f.version(), status: "done" });
+  const fixedCount = async () => (await t.query(api.businesses.get, { token: staff, projectId, businessId: clinic }))!.fixed;
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  await close();
+  // Declined: not called fixed, not asked about, not counted.
+  expect((await t.query(api.tickets.getTicket, { token: nok.token, id }))!).toMatchObject({ declined: true });
+  expect(await fixedCount()).toBe(0);
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, ...await f.version(), status: "new" });
+  await t.mutation(api.quotes.goOn, { token: owner, ...await f.version(), reason: "Agreed by phone" });
+  await close();
+  expect((await f.ticket()).customerCheck).toBe("asked");
+  expect(await t.query(api.tickets.getTicket, { token: nok.token, id })).not.toHaveProperty("declined");
+  expect(await fixedCount()).toBe(1);
+});
+
+test("once a price is written only an Owner makes the Request a Problem, and never from the command line", async () => {
+  const f = await setup();
+  const { t, owner, staff, id } = f;
+  const kind = async (token: string, value: "problem" | "request") => t.mutation(api.quotes.setKind, { token, ...await f.version(), kind: value });
+  // Customers choose the wrong one easily: before a price anybody puts it right.
+  await kind(staff, "problem");
+  await kind(staff, "request");
+  await f.write();
+  await expect(kind(staff, "problem")).rejects.toThrow("OWNER_ONLY");
+  const row = await f.ticket(id);
+  const ref = `${row.projectKey}-${String(row.ticketNumber).padStart(4, "0")}`;
+  for (const token of [staff, owner]) await expect(t.mutation(api.agent.change, { token, refs: [ref], kind: "problem" })).rejects.toMatchObject({ data: { code: "OWNER_ONLY" } });
+  await kind(owner, "problem");
+  expect((await f.ticket()).kind).toBe("problem");
+});
+
+test("Undo of a customer change gives back the yes or the open question, or says to ask again", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, dental, id } = f;
+  const move = async () => {
+    vi.advanceTimersByTime(1_000);
+    const done = await f.setCustomer(id, { businessId: dental });
+    vi.advanceTimersByTime(1_000);
+    return () => t.mutation(api.businesses.undoTicketCustomer, { token: staff, eventId: done.eventId!, expectedVersion: done.version });
+  };
+  await f.write({ ok: true }, owner);
+  const ask = await f.askId();
+  // The open question.
+  expect(await (await move())()).not.toHaveProperty("askAgain");
+  expect(await f.ticket()).toMatchObject({ status: "waiting", quote: { askId: ask } });
+  expect((await t.run(({ db }) => db.get(ask)))!.state).toBe("open");
+  // The yes.
+  await f.answer(nok.token, true);
+  expect(await (await move())()).not.toHaveProperty("askAgain");
+  expect((await f.ticket()).quote).toMatchObject({ askId: ask, yes: { by: nok.id } });
+  expect((await t.run(({ db }) => db.get(ask)))!.lockedAt).toBeUndefined();
+  // Something was written in between.
+  const undo = await move();
+  await f.write({ baht: AMOUNT + 1 });
+  const later = (await f.ticket()).version;
+  const done = (await t.run(({ db }) => db.query("ticketEvents").collect())).filter(event => event.action === "customer_changed").at(-1)!;
+  void undo;
+  expect(await t.mutation(api.businesses.undoTicketCustomer, { token: staff, eventId: done._id, expectedVersion: later })).toMatchObject({ askAgain: true });
+  expect((await f.ticket()).quote).not.toHaveProperty("yes");
+});
+
+test("a new person of the same customer hears of the open price question, once", async () => {
+  const f = await setup();
+  const { t, owner, nok, som, clinic, id, projectId } = f;
+  await f.write({ ok: true }, owner);
+  const heard = async () => (await t.query(api.inbox.page, { token: som.token, projectId, paginationOpts })).page.filter(item => item.kind === "ask").length;
+  const before = await heard();
+  await f.setCustomer(id, { businessId: clinic, personId: som.id });
+  expect(await heard()).toBe(before + 1);
+  await f.setCustomer(id, { businessId: clinic, personId: nok.id });
+  await f.setCustomer(id, { businessId: clinic, personId: som.id });
+  expect(await heard()).toBe(before + 1);
+});

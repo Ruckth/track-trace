@@ -51,11 +51,15 @@ async function requireTicket(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<
   return ticket;
 }
 
+/** A price asked of another customer stays theirs, also after the Ticket went on. The person it was asked of takes it along. */
+const othersPrice = ({ priceFor }: Ask, ticket: Ticket) => !!priceFor && priceFor.customerId !== ticket.ownerCustomerId
+  && (priceFor.businessId === undefined || priceFor.businessId !== ticket.businessId);
+
 /** Customers never see drafts. */
 async function requireAsk(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"customerAsks">) {
   const ask = await ctx.db.get(id);
   const ticket = ask && await eligibleTicket(ctx, actor, ask.ticketId);
-  if (!ask || !ticket || (actor.role === "customer" && ask.state === "draft")) throw unavailable();
+  if (!ask || !ticket || (actor.role === "customer" && (ask.state === "draft" || othersPrice(ask, ticket)))) throw unavailable();
   return { ask, ticket };
 }
 
@@ -105,7 +109,7 @@ const digest = async (input: unknown) => (await hashTicketRequest(JSON.stringify
 
 async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
   kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string; fromStep?: true; pageId?: Id<"ticketPages">;
-  createdByStaffId?: Id<"staff">; price?: Ask["price"];
+  createdByStaffId?: Id<"staff">; price?: Ask["price"]; priceFor?: Ask["priceFor"];
 }) {
   const now = Date.now();
   const { questions, neededBy, ...row } = input;
@@ -287,14 +291,14 @@ export const undoWithdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     requireCurrentVersion(ticket, args.expectedVersion);
     if (ask.state === "open") return { version: ticket.version };
+    // An old price is not asked again. The Undo of the price step that withdrew it goes through `reopenPrice`.
+    if (ask.price && ticket.quote?.askId !== ask._id) throw new Error("ASK_CONFLICT");
     return await reopen(ctx, ticket, ask, args.withdrawnAt);
   },
 });
 
 async function reopen(ctx: StaffWrite, ticket: Ticket, ask: Ask, withdrawnAt: number) {
   if (ask.state !== "withdrawn" || ask.withdrawnReason !== "staff" || ask.withdrawnAt !== withdrawnAt || ticket.status === "done") throw new Error("ASK_CONFLICT");
-  // An old price is not asked again.
-  if (ask.price && ticket.quote?.askId !== ask._id) throw new Error("ASK_CONFLICT");
   // A question sent since took its place.
   if ((await ticketAsks(ctx, ticket._id)).some(row => row.sentAt !== undefined && row.sentAt > withdrawnAt)) throw new Error("ASK_CONFLICT");
   if (ask.fromStep) {
@@ -304,9 +308,10 @@ async function reopen(ctx: StaffWrite, ticket: Ticket, ask: Ask, withdrawnAt: nu
   }
   if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
   const now = Date.now();
-  const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
-  if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
-    && settled.after?.status === ticket.status) {
+  // The withdrawal's own step back to work. A price step writes its history after it, so it need not be the last line.
+  const latest = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(10);
+  const settled = latest.find(event => event.action === "status_changed" && event.createdAt === ask.withdrawnAt && event.before?.status === "waiting");
+  if (settled && settled.after?.status === ticket.status) {
     await applyTicketChange(ctx, {
       doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
       author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
@@ -473,6 +478,7 @@ export async function askPrice(ctx: StaffWrite, ticketId: Id<"tickets">, price: 
   requireRoom(await ticketAsks(ctx, ticketId), false);
   const ask = await insertAsk(ctx, ticket, {
     kind: "questions", title: PRICE_ASK.title, questions, price: { baht: price.baht, days: price.days, gets: price.gets },
+    priceFor: { customerId: ticket.ownerCustomerId!, ...(ticket.businessId ? { businessId: ticket.businessId } : {}) },
     requestId: `price:${at}:${Date.now()}`, inputDigest: await digest(price), createdByStaffId: ctx.actor.staffId,
   });
   return (await deliver(ctx, ticket, ask, questions)).id;
@@ -485,21 +491,31 @@ export async function takeBackPrice(ctx: StaffWrite, ticketId: Id<"tickets">, as
   else if (ask?.state === "answered" && ask.lockedAt === undefined) await ctx.db.patch(askId, { lockedAt: Date.now() });
 }
 
-/** Undo gives back the question that stood before. Returns false when it cannot be asked again. */
-export async function reopenPrice(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
-  const ask = await ctx.db.get(askId), ticket = (await ctx.db.get(ticketId))!;
+/** Whether the question a step took back at `at` can stand again. One withdrawn some other time stays as it is. */
+export async function priceReturns(ctx: QueryCtx | MutationCtx, ticket: Ticket, askId: Id<"customerAsks">, at: number) {
+  const ask = await ctx.db.get(askId);
   if (!ask) return false;
-  if (ask.state === "answered") { await ctx.db.patch(askId, { lockedAt: undefined }); return true; }
-  if (ask.state === "open") return true;
-  if (ticket.status === "done" || (await ticketAsks(ctx, ticketId)).some(row => row._id !== askId && row.sentAt !== undefined && row.sentAt > ask.withdrawnAt!)) return false;
-  await reopen(ctx, ticket, ask, ask.withdrawnAt!);
+  return ask.state !== "withdrawn" || ask.withdrawnAt !== at || (ticket.status !== "done" && (ticket.openAsks?.length ?? 0) < ASK_LIMITS.openPerTicket
+    && !(await ticketAsks(ctx, ticket._id)).some(row => row._id !== askId && row.sentAt !== undefined && row.sentAt > at));
+}
+
+/**
+ * Undo of the step made at `at`: the question it withdrew is open again, the answer it locked can change again.
+ * False when that cannot be done any more.
+ */
+export async function reopenPrice(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">, at: number) {
+  const ticket = (await ctx.db.get(ticketId))!;
+  if (!await priceReturns(ctx, ticket, askId, at)) return false;
+  const ask = (await ctx.db.get(askId))!;
+  if (ask.state === "answered" && ask.lockedAt === at) await ctx.db.patch(askId, { lockedAt: undefined });
+  else if (ask.state === "withdrawn" && ask.withdrawnAt === at) await reopen(ctx, ticket, ask, at);
   return true;
 }
 
-/** The customer's yes or no on the Ticket itself: to its price question, or to a priced page sent since that price was written. */
+/** The customer's yes or no on the Ticket itself: only to the Request's own price question. A priced page can name another price. */
 async function recordPriceAnswer(ctx: MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> }, ticketId: Id<"tickets">, ask: Ask, answers: readonly AskAnswer[]) {
   const doc = (await ctx.db.get(ticketId))!, quote = doc.quote;
-  if (doc.kind !== "request" || !quote?.price || doc.status === "done" || !(quote.askId === ask._id || (ask.pageId && ask.sentAt! >= quote.price.at && await asksPrice(ctx, ask)))) return;
+  if (doc.kind !== "request" || !quote?.price || doc.status === "done" || quote.askId !== ask._id) return;
   const start = answers.find(item => item.questionId === PAGE_START), now = Date.now();
   const yes = priceAccepted(answers), no = start?.choices?.[0] === "no";
   const { yes: _yes, no: _no, ...rest } = quote;
@@ -678,7 +694,7 @@ export const forTicket = queryOperation({
     if (!ticket) throw unavailable();
     if (!await eligibleTicket(ctx, actor, ticket._id)) return [];
     const asks = (await ticketAsks(ctx, ticket._id))
-      .filter(ask => actor.role === "staff" || ask.state !== "draft")
+      .filter(ask => actor.role === "staff" || (ask.state !== "draft" && !othersPrice(ask, ticket)))
       .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime);
     const withSets = new Set(actor.role === "staff" ? asks.filter(ask => ask.state === "answered")
       .sort((a, b) => b.answeredAt! - a.answeredAt!).slice(0, ANSWERED_WITH_SETS).map(ask => ask._id) : []);
@@ -711,9 +727,9 @@ export const get = queryOperation({
 });
 
 /** What a conversation post shows about its ask. */
-export async function messageAsk(ctx: QueryCtx, ticketId: Id<"tickets">, askId: Id<"customerAsks">, role: Caller["role"]) {
+export async function messageAsk(ctx: QueryCtx, ticket: Ticket, askId: Id<"customerAsks">, role: Caller["role"]) {
   const ask = await ctx.db.get(askId);
-  if (!ask || ask.ticketId !== ticketId) return undefined;
+  if (!ask || ask.ticketId !== ticket._id || (role === "customer" && othersPrice(ask, ticket))) return undefined;
   const row = ask.kind === "yesno" && ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
   const first = row?.answers[0];
   const choice = first?.choices?.[0];

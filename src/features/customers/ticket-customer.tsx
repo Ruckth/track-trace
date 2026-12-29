@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -50,7 +51,10 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
     if (await run(() => change("customer", async () => {
       const done = await choose({ id: ticket._id, customer: picked && customerArg(picked), expectedVersion: ticket.version });
       return done.eventId ? { eventId: done.eventId, version: done.version } : null;
-    }, ({ eventId, version }) => undoChoice({ eventId, expectedVersion: version })))) onClose();
+    }, async ({ eventId, version }) => {
+      const undone = await undoChoice({ eventId, expectedVersion: version });
+      if (undone.askAgain) toast.info(`${reference} · ${copy.askAgain}`);
+    }))) onClose();
   }
 
   return <Dialog open onOpenChange={() => { if (!busy) onClose(); }} size="sm" title={copy.customer} description={reference}>

@@ -33,7 +33,7 @@ import { listTicketPages } from "./pages";
 import { updatePlannedFor } from "./planned";
 import { setKind, write as writePrice } from "./quotes";
 import { askPriceValidator, ticketKind } from "../quote_schema";
-import { PRICE_LIMITS, startNeeds } from "../../shared/request";
+import { PRICE_LIMITS, startNeeds, priceHolds } from "../../shared/request";
 import { activeProjects } from "./projects";
 import { readOnce } from "./read_once";
 import { isoDay, readIsoDay } from "../../shared/planned-day";
@@ -543,6 +543,8 @@ export const change = mutationOperation({
       // Before anything that is told to the customer: it goes to the new one.
       if (args.customer !== undefined) await setCustomer();
       // A resolved Ticket accepts no replies, so reopening comes first and resolving last.
+      // As with the OK: not from the command line or a key, also not an Owner's.
+      if (args.kind === "problem" && priceHolds(await current())) throw refused("OWNER_ONLY", "A price waits on this Request. An Owner makes it a Problem in the app.", ref);
       if (args.kind !== undefined) await setKind.handler(ctx, { id, kind: args.kind, expectedVersion: (await current()).version });
       if (args.price) {
         if ((await current()).kind !== "request") throw refused("NOT_A_REQUEST", "Only a Request has a price. Pass kind request with it.", ref);

@@ -56,6 +56,8 @@ export const askTables = {
     pageId: v.optional(v.id("ticketPages")),
     // The price of a Request. The screens show it beside the question; no message text holds it.
     price: v.optional(askPriceValidator),
+    // Whom that price was asked of. Another customer the Ticket goes to later cannot read it.
+    priceFor: v.optional(v.object({ customerId: v.id("customers"), businessId: v.optional(v.id("businesses")) })),
     // The step is done with the answer. It cannot change any more and is no longer news.
     usedAt: v.optional(v.number()),
     // Digest of the input that created the row, so a retry survives later edits.

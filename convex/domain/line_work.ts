@@ -4,7 +4,7 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { heading, lineStatus, lineTexts, textMessage, workMessage, type LineMessage, type LineTap } from "../../shared/line-messages";
+import { heading, lineTexts, textMessage, workMessage, type LineMessage, type LineTap, statusWord } from "../../shared/line-messages";
 import { issueOf } from "./line_compose";
 import { chatLink, chatMaySee } from "./line_news";
 import { lineSession } from "./line_people";
@@ -52,7 +52,7 @@ export async function workTapped(
   if (asked.answeredAt !== undefined || (tap.works && asked.yesAt !== undefined)) return undefined;
   const texts = lineTexts[bot.locale], owner = await chatOwner(ctx, chat), now = Date.now();
   if (!mayAct(owner, ticket) || now >= asked.askedAt + WORK_MS) return note(ticket, texts.closed);
-  if (ticket.status === "done") return note(ticket, texts[lineStatus(ticket.status)]);
+  if (ticket.status === "done") return note(ticket, statusWord(texts, ticket));
   await ctx.db.patch(asked._id, tap.works ? { yesAt: now } : { answeredAt: now });
   const { person, session } = await lineSession(ctx, chat, owner, senderDigest ?? "unknown");
   const author = { sessionId: session._id, actorRole: "customer" as const, actorCustomerId: owner._id, createdVia: "line" as const };

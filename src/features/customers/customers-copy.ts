@@ -6,6 +6,7 @@ type Contact = "app" | "line" | Told;
 
 const en = {
   customer: "Customer", noCustomer: "No customer", everyCustomer: "All customers", changeCustomer: "Change the customer",
+  askAgain: "Ask the customer again: the price question could not be brought back.",
   // Choosing one
   search: "Name of a customer or person", noMatch: "No customer has this name.", elsewhere: "In another Project", clear: "Clear the customer",
   add: (name: string) => `Add “${name}”`, open: "Show customers",
@@ -53,6 +54,7 @@ const en = {
 
 const th: typeof en = {
   customer: "ลูกค้า", noCustomer: "ไม่มีลูกค้า", everyCustomer: "ลูกค้าทั้งหมด", changeCustomer: "เปลี่ยนลูกค้า",
+  askAgain: "ต้องถามลูกค้าอีกครั้ง นำคำถามเรื่องราคากลับมาไม่ได้",
   search: "ชื่อลูกค้าหรือชื่อคน", noMatch: "ไม่มีลูกค้าชื่อนี้", elsewhere: "อยู่ในโปรเจกต์อื่น", clear: "ล้างลูกค้าที่เลือก",
   add: name => `เพิ่ม “${name}”`, open: "แสดงรายชื่อลูกค้า",
   person: "คน", everyone: "ทุกคนของลูกค้า",

@@ -1,4 +1,5 @@
 /** Turns waiting news into the messages one LINE request carries. */
+import { declinedClose } from "../../shared/request";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -100,7 +101,7 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     if (link.told === status) return undefined;
     if (status === "working") return { line: texts.working };
     // What the team waits for is a question or a message of its own.
-    if (status !== "done") return undefined;
+    if (status !== "done" || declinedClose(ticket)) return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
     const closing = await currentClosing(ctx, ticket);
     if (!fixed && !closing) return { line: texts.done };
