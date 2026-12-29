@@ -28,16 +28,16 @@ const hasArrived = ({ sent }: Outgoing, shown: TicketMessage[]) => {
  * What the chat shows, in order. It stands outside the hook so that the compiler keeps the result
  * while somebody types: built inside, every letter made new lists and drew every message again.
  */
-function threadOf({ ticket, role, keyWord, results, complete, outgoing, progress, newFrom }: {
-  ticket: Ticket; role: Side; keyWord: string; results: TicketMessage[];
+function threadOf({ ticket, role, words, results, complete, outgoing, progress, newFrom }: {
+  ticket: Ticket; role: Side; words: { key: string; team: string }; results: TicketMessage[];
   complete: boolean; outgoing: Outgoing[]; progress: ReturnType<typeof useTicketProgress>; newFrom?: number;
 }) {
   // A question that still waits stands above the reply box, so the thread does not repeat it.
   // The questions of a plan came with its page, which is shown only here.
   const waiting = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = results.filter(message => !message.ask || message.link || !waiting.has(message.ask.id));
-  const nameOf = (message: TicketMessage) => message.keyName ? `${keyWord} ${message.keyName}`
-    : message.lineName !== undefined ? ["LINE", message.lineName].filter(Boolean).join(" · ") : undefined;
+  const nameOf = ({ keyName, lineName, lineTeam }: TicketMessage) => keyName ? `${words.key} ${keyName}`
+    : lineName !== undefined ? ["LINE", lineName, lineTeam && words.team].filter(Boolean).join(" · ") : undefined;
   const entryOf = (message: TicketMessage): Entry => ({
     id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
   });
@@ -93,8 +93,8 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
     ? { version: ticket.version, request: question?._id ?? null }
     : undefined;
 
-  const keyWord = ticketHistoryCopy[language].key;
-  const { shown, asked, entries, days } = threadOf({ ticket, role, keyWord, results: messages.results, complete, outgoing, progress, newFrom });
+  const words = ticketHistoryCopy[language];
+  const { shown, asked, entries, days } = threadOf({ ticket, role, words, results: messages.results, complete, outgoing, progress, newFrom });
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);

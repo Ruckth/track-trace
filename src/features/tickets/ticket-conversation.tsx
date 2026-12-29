@@ -8,6 +8,7 @@ import type { MessageEvidenceInput } from "../../../shared/ticket-evidence";
 import { ChatList } from "./chat/chat-list";
 import type { AvailableMessageEvidence } from "./chat/message-evidence";
 import { useThread } from "./chat/use-thread";
+import { firstOfEach, OurTeam } from "./line-writer";
 import { TicketReplyForm } from "./ticket-reply-form";
 
 const LineReads = lazy(() => import("./line-reads").then(module => ({ default: module.LineReads })));
@@ -37,6 +38,9 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
   const thread = useThread({ ticket, role: "staff", textarea, replyWanted, onReplyFocused });
   const { messages, draft, loading, canQuote, shown, question } = thread;
   const visibleIds = new Set(shown.map(message => message._id));
+  // Where a name stands, newest first, so each person in LINE is asked about once.
+  const named = thread.days.flatMap(day => day.items).flatMap(item => item.kind === "message" && item.first && item.entry.message ? [item.entry.message] : []);
+  const offersTeam = firstOfEach(named.reverse());
 
   const handledEvidence = useRef(0);
   useLayoutEffect(() => {
@@ -57,7 +61,8 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
       <ChatList listRef={list} className="pb-2" days={thread.days} mine="staff" justSent={thread.justSent}
         onReply={canQuote ? thread.quote : undefined} canJump={messageId => visibleIds.has(messageId)}
         onJump={messageId => list.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)?.focus()}
-        onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url} />
+        onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url}
+        besideName={({ _id, linePerson, lineName }) => linePerson && offersTeam.has(_id) && <OurTeam person={linePerson} name={lineName ?? ""} />} />
       <TicketReplyForm draft={draft} state={thread.state} ticket={ticket} role="staff" writable={thread.writable} divided={thread.days.length > 0}
         textarea={textarea} send={thread.send} needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer} />
       <Suspense><LineReads ticketId={ticket._id} /></Suspense>
