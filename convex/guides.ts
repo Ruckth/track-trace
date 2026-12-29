@@ -11,9 +11,10 @@ import { readableTicket } from "./domain/operations";
 import { openPage as openTicketPage, openSharedPage, pageVisible } from "./domain/pages";
 import { findUsableProject } from "./domain/projects";
 import { customerMutation, customerQuery } from "./functions";
-import { fittingAnswers, searchAnswers, SHOWN_ANSWERS, tellingWords } from "../shared/answer-match";
+import { hasLegacyAccess } from "./pilot_access";
+import { fittingAnswers, searchAnswers, SHOWN_ANSWERS, wordsToCount } from "../shared/answer-match";
 import { ANSWER_LIMITS } from "../shared/line-answers";
-import { searchWords } from "../shared/search-pieces";
+import { bangkokDay } from "../shared/planned-day";
 import { sha256Hex } from "../shared/ticket-pages";
 
 type Reader = QueryCtx | MutationCtx;
@@ -47,7 +48,8 @@ async function shownOne(ctx: Reader, actor: Customer, id: string) {
  * a Ticket the customer can read. A taken back, priced, restricted or archived one is not shown.
  */
 async function pageFor(ctx: Reader, actor: Customer, answer: Answer) {
-  if (!answer.pageId || (await answerPage(ctx, answer.projectId, answer.pageId)).why) return null;
+  // No page opens in the app without legacy access.
+  if (!answer.pageId || !await hasLegacyAccess(ctx) || (await answerPage(ctx, answer.projectId, answer.pageId)).why) return null;
   const page = (await ctx.db.get(answer.pageId))!;
   if (page.audience === undefined) return page;
   return pageVisible(page, "customer") && await readableTicket(ctx, actor, page.ticketId) ? page : null;
@@ -89,12 +91,25 @@ export const openPage = customerMutation({
   },
 });
 
-/** How often an answer was opened, and how often somebody said it helped. Nothing about who. */
+const digestOf = (scope: string, actor: Customer) =>
+  sha256Hex(new TextEncoder().encode(`${scope}:${actor.role === "customer" ? actor.customerId : ""}`));
+
+/** True the first time today that this person opens this answer. */
+async function firstToday(ctx: MutationCtx, actor: Customer, answerId: Answer["_id"]) {
+  const who = await digestOf(answerId, actor), day = bangkokDay(Date.now());
+  const row = await ctx.db.query("guideOpens").withIndex("by_answer_who", q => q.eq("answerId", answerId).eq("who", who)).unique();
+  if (!row) await ctx.db.insert("guideOpens", { answerId, who, day });
+  else if (row.day !== day) await ctx.db.patch(row._id, { day });
+  else return false;
+  return true;
+}
+
+/** How often an answer was opened, and how often somebody said it helped. Staff read only the numbers. */
 export const count = customerMutation({
   name: "guides:count", args: { id: v.string(), what: v.union(v.literal("opened"), v.literal("helped")) },
   handler: async (ctx, { id, what }) => {
     const answer = await shownOne(ctx, ctx.actor, id);
-    if (!answer) return;
+    if (!answer || what === "opened" && !await firstToday(ctx, ctx.actor, answer._id)) return;
     const field = what === "opened" ? "appOpened" : "appHelped";
     await ctx.db.patch(answer._id, { [field]: (answer[field] ?? 0) + 1 });
   },
@@ -108,10 +123,8 @@ export const missed = customerMutation({
     const typed = text.slice(0, SEARCHED);
     // An answer may have been added since the screen looked.
     if (searchAnswers(typed, await shown(ctx, ctx.actor, projectId)).length) return;
-    // A long number or a very long run is more likely somebody's own detail than a word.
-    const words = [...new Set(searchWords(typed))].filter(word => word.length <= 30 && !/\d{4}/.test(word) && tellingWords(word).length);
-    const who = await sha256Hex(new TextEncoder().encode(`${projectId}:${ctx.actor.role === "customer" ? ctx.actor.customerId : ""}`)), now = Date.now();
-    for (const word of words.slice(0, MISSED_WORDS)) {
+    const who = await digestOf(projectId, ctx.actor), now = Date.now();
+    for (const { key: word, word: typedAs } of wordsToCount(typed).slice(0, MISSED_WORDS)) {
       const row = await ctx.db.query("guideMisses").withIndex("by_project_word", q => q.eq("projectId", projectId).eq("word", word)).unique();
       if (row) {
         const second = !row.shared && row.first !== who;
@@ -120,7 +133,7 @@ export const missed = customerMutation({
       }
       const oldest = await ctx.db.query("guideMisses").withIndex("by_project_last", q => q.eq("projectId", projectId)).take(MISSES_KEPT);
       if (oldest.length === MISSES_KEPT) await ctx.db.delete(oldest[0]._id);
-      await ctx.db.insert("guideMisses", { projectId, word, first: who, shared: false, count: 1, lastAt: now });
+      await ctx.db.insert("guideMisses", { projectId, word, typed: typedAs, first: who, shared: false, count: 1, lastAt: now });
     }
   },
 });

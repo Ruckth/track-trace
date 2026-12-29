@@ -234,7 +234,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
     {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
-    <form ref={form} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
+    <form ref={form} data-new-issue={customer || undefined} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
@@ -287,7 +287,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
       </div>
       {/* After Send, so that what appears never moves it. A phone, where Send stays at the bottom, shows it above. */}
       {customer && (!guided || currentStep === 1) && <Suspense fallback={null}>
-        <ReadySuggestions projectId={owner.projectId} text={`${title}\n${description}`} onHelped={onDiscard} />
+        <ReadySuggestions projectId={owner.projectId} text={`${title}\n${description}`} onHelped={busy ? undefined : onDiscard} />
       </Suspense>}
     </form>
     {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={topic} fallback={null} />}

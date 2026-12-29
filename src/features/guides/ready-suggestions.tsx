@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { withOpen } from "../../../shared/answer-match";
 import { wordingIn } from "../../../shared/line-answers";
 import { useFittingGuides, useGuide, useGuideActions, type Guide } from "./adapters/guides";
 import { GuideAnswer } from "./guide-answer";
@@ -42,8 +43,8 @@ function Suggestions({ projectId, text, onHelped }: Props) {
   const fitting = enough ? found ?? last : [];
   // The one somebody is reading stays, also when the words no longer lead to it.
   const reading = useGuide(openId);
-  const shown: { id: Guide["id"]; th?: Guide["th"]; en?: Guide["en"] }[] = openId && !fitting.some(item => item.id === openId)
-    ? [reading ?? last.find(item => item.id === openId) ?? { id: openId }, ...fitting] : fitting;
+  const shown = withOpen<{ id: Guide["id"]; th?: Guide["th"]; en?: Guide["en"] }>(fitting,
+    openId && (reading ?? last.find(item => item.id === openId) ?? { id: openId }) || undefined);
   async function helped(id: string) {
     if (!await ask({ title: copy.closeTitle, description: copy.closeText, confirmLabel: copy.close, cancelLabel: copy.keep })) return;
     void count({ id, what: "helped" }).catch(() => {});
@@ -68,9 +69,9 @@ function Suggestion({ item, open, toggle, helped }: { item: { id: Guide["id"]; t
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{question}</span>
       <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
     </button>
-    {open && <div className="grid gap-2 pb-2">
-      <GuideAnswer id={item.id} />
-      {helped && guide && <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={helped}>{copy.helped}</Button>}
+    {open && <div className="pb-2">
+      {/* Above the page: the page takes the scroll, and on a phone it would hide what stands under it. */}
+      <GuideAnswer id={item.id} action={helped && guide && <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={helped}>{copy.helped}</Button>} />
     </div>}
   </li>;
 }

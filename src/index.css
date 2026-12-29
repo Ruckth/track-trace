@@ -251,5 +251,5 @@
  * window that grows from its middle would move that button.
  */
 @media (min-width: 40rem) {
-  .floating:has(#customer-ticket-description) { top: 2rem; --tw-translate-y: 0px; }
+  .floating:has([data-new-issue]) { top: 2rem; --tw-translate-y: 0px; }
 }

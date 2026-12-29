@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fittingAnswers, searchAnswers } from "../shared/answer-match";
+import { fittingAnswers, searchAnswers, withOpen, wordsToCount } from "../shared/answer-match";
 
 const answer = (question: string, th?: string) => ({
   name: question, en: { question, answer: "Open the lid.", steps: ["Lift it"] },
@@ -37,4 +37,20 @@ test("the search field takes a part of a word, and falls back to what fits", () 
   assert.deepEqual(names(searchAnswers("resta", all)), [till.name]);
   assert.deepEqual(names(searchAnswers("the paper roll ran out", all)), [paper.name]);
   assert.deepEqual(names(searchAnswers("drawer", all)), []);
+});
+
+test("an open answer that fits no more stays, and never makes a third", () => {
+  const [a, b, c] = ["a", "b", "c"].map(id => ({ id }));
+  assert.deepEqual(withOpen([a, b], c), [c, a]);
+  assert.deepEqual(withOpen([a, b], b), [a, b]);
+  assert.deepEqual(withOpen([], c), [c]);
+  assert.deepEqual(withOpen([a], undefined), [a]);
+});
+
+test("words to count: Thai split as read, with its marks, and no numbers in any digits", () => {
+  const words = (text: string) => wordsToCount(text).map(item => item.word);
+  assert.deepEqual(words("ลิ้นชักเปิดไม่ออก"), ["ลิ้น", "ชัก", "เปิด", "ออก"]);
+  assert.deepEqual(words("Drawer ๐๘๑๒๓๔๕๖๗๘ 0812345678 ๐๘๑ 404 80mm"), ["drawer", "80mm"]);
+  // Compared without the tone mark, read with it.
+  assert.deepEqual(wordsToCount("ร้าน"), [{ key: "ราน", word: "ร้าน" }]);
 });

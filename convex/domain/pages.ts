@@ -424,6 +424,13 @@ export async function openSharedPage(ctx: MutationCtx, page: Doc<"ticketPages">)
   return await pageAddress(key, viewOf(page, true));
 }
 
+/** Ends the framed addresses of a page that is shared by link no more, so that sharing it again does not revive one. */
+export async function endSharedViews(ctx: MutationCtx, pageId: Id<"ticketPages">) {
+  const rows = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", pageId).eq("staffId", undefined))
+    .filter(q => q.eq(q.field("anyone"), true)).take(10);
+  for (const view of rows) await ctx.db.delete(view._id);
+}
+
 /** The published page behind a share link, or behind one person's own address, while its Ticket is active. */
 async function openedPage(ctx: QueryCtx, key: string) {
   const served = await servedPage(ctx, key);

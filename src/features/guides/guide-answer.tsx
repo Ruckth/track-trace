@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Loading } from "@/components/ui/loading";
 import { PageFrame } from "@/features/pages/page-frame";
@@ -23,7 +23,7 @@ function GuidePage({ id, pageId, title }: { id: string; pageId: Id<"ticketPages"
 }
 
 /** One answer, its steps and its page, as they are now. Each opening is counted once. */
-export function GuideAnswer({ id }: { id: string }) {
+export function GuideAnswer({ id, action }: { id: string; /** Stands before the page. */ action?: ReactNode }) {
   const copy = useGuideCopy();
   const { language } = useI18n();
   const guide = useGuide(id);
@@ -40,6 +40,7 @@ export function GuideAnswer({ id }: { id: string }) {
   return <div className="grid gap-2 text-sm [overflow-wrap:anywhere]">
     <p className="whitespace-pre-wrap">{words.answer}</p>
     {!!words.steps.length && <ol className="list-decimal ps-5">{words.steps.map((step, index) => <li key={index}>{step}</li>)}</ol>}
+    {action}
     {guide.page && <GuidePage key={`${guide.page.id} ${guide.page.version}`} id={id} pageId={guide.page.id} title={words.question} />}
   </div>;
 }

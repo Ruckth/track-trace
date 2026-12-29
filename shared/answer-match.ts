@@ -25,7 +25,7 @@ const THAI_STOP = ["อย่างไร", "ยังไง", "ทำไง", "
   .map(word => searchWords(word).join("")).sort((a, b) => b.length - a.length);
 
 const thai = (word: string) => /^[฀-๿]/.test(word);
-const telling = (word: string) => word.length > 1 && !ENGLISH_STOP.has(word) && !/^\d+$/.test(word);
+const telling = (word: string) => word.length > 1 && !ENGLISH_STOP.has(word) && !/^\p{Nd}+$/u.test(word);
 /** `print`, `printer` and `printing` count as one word, and `change` and `changing`. */
 const stem = (word: string) => { const short = word.replace(/(ing|ed|es|s|e)$/, ""); return short.length < 3 ? word : short; };
 function same(one: string, other: string) {
@@ -38,6 +38,29 @@ export function tellingWords(text: string) {
   return searchWords(text).flatMap(word => thai(word)
     ? THAI_STOP.reduce((rest, stop) => rest.split(stop).join(" "), word).split(" ").filter(part => part.length > 1)
     : telling(word) ? [word] : []);
+}
+
+// Where the runtime cannot split words, a Thai run stays whole.
+type Segmenter = new (locale: string, options: { granularity: "word" }) => { segment(text: string): Iterable<{ segment: string; isWordLike?: boolean }> };
+
+/**
+ * The words of a search, as a person reads them, to count the ones that found nothing. Thai has no
+ * spaces, so it is split by the dictionary of the runtime, before tone marks are taken off. `key` is the
+ * word as it is compared. Numbers in any digits, very long runs and common words are left out.
+ */
+export function wordsToCount(text: string) {
+  const { Segmenter } = Intl as unknown as { Segmenter?: Segmenter };
+  const typed = text.normalize("NFC").toLowerCase();
+  const parts = Segmenter ? [...new Segmenter("th", { granularity: "word" }).segment(typed)].filter(part => part.isWordLike).map(part => part.segment) : typed.split(/\s+/);
+  const found = new Map<string, string>();
+  for (const part of parts) {
+    for (const word of part.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []) {
+      const key = searchWords(word).join("");
+      // A long number is more likely somebody's own detail than a word, in any digits.
+      if (key && word.length <= 30 && !/\p{Nd}{4}|^\p{Nd}+$/u.test(word) && tellingWords(word).length) found.set(key, word);
+    }
+  }
+  return [...found].map(([key, word]) => ({ key, word }));
 }
 
 /** How much of one question the typed words hold, from 0 (too little to show) up. */
@@ -67,6 +90,12 @@ export function fittingAnswers<A extends Answered>(text: string, answers: readon
   const typed = { english: words.filter(word => !thai(word) && telling(word)), thai: words.filter(thai).join(" ") };
   return answers.map(answer => ({ answer, score: Math.max(0, ...[answer.th, answer.en].map(wording => wording ? cover(typed, wording.question) : 0)) }))
     .filter(item => item.score > 0).sort((a, b) => b.score - a.score).map(item => item.answer);
+}
+
+/** What a new issue shows: those that fit, and the one somebody has open, also once it fits no more. Never more than fit on it. */
+export function withOpen<A extends { id: string }>(fitting: readonly A[], opened: A | undefined) {
+  const shown = opened && !fitting.some(item => item.id === opened.id) ? [opened, ...fitting] : fitting;
+  return shown.slice(0, SHOWN_ANSWERS);
 }
 
 /** The search field of Guides: the answers that hold every word typed, or else the ones whose question fits. */

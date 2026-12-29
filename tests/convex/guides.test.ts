@@ -114,6 +114,18 @@ describe("the page of an answer", () => {
     expect(await f.open(id, f.other)).toBeNull();
   });
 
+  test("an address given while the page was shared by link stays ended when it is shared that way again", async () => {
+    const f = await setup();
+    const ticketId = await f.ticket(), pageId = await f.page(ticketId, { audience: undefined, shareKey: "k".repeat(32) });
+    const id = await f.save({ en: PAPER, pageId });
+    const opened = (await f.open(id, f.other))!;
+    for (const [at, audience] of (["staff", "link"] as const).entries()) {
+      await f.t.mutation(api.pages.sharePage, { ...f.staff, id: ticketId, pageId, audience, requestId: `share-again-${at}` });
+    }
+    expect(await f.view(opened.url)).toBeNull();
+    expect(await f.view((await f.open(id, f.other))!.url)).not.toBeNull();
+  });
+
   test.each([
     ["taken back", { audience: "staff" }], ["removed", { state: "revoked" }], ["priced", { priced: true }],
   ])("a page that was %s is left out", async (_why, change) => {
@@ -146,9 +158,18 @@ test("openings and helps are counted on the answer, and no typed words are saved
   const before = await rows();
   await f.fitting("zebra paper roll");
   expect(await rows()).toBe(before);
-  for (const what of ["opened", "opened", "helped"] as const) await f.t.mutation(api.guides.count, { token: TOKEN.customer, id, what });
-  await f.t.mutation(api.guides.count, { token: f.outsider, id, what: "helped" });
+  const count = (what: "opened" | "helped", token = TOKEN.customer) => f.t.mutation(api.guides.count, { token, id, what });
+  for (let tap = 0; tap < 5; tap++) await count("opened");
+  await count("opened", f.other);
+  await count("helped");
+  await count("helped", f.outsider);
   expect((await f.list()).answers).toMatchObject([{ appOpened: 2, appHelped: 1 }]);
+  // The next day the same person counts again, and yesterday's rows go.
+  vi.setSystemTime(NOW + 24 * 60 * 60_000);
+  await count("opened");
+  expect((await f.list()).answers).toMatchObject([{ appOpened: 3 }]);
+  await f.t.mutation(internal.line_news.expire, {});
+  expect(await f.t.run(({ db }) => db.query("guideOpens").collect())).toHaveLength(1);
 });
 
 test("words searched in vain show once two people searched them, without who", async () => {
@@ -167,4 +188,17 @@ test("words searched in vain show once two people searched them, without who", a
   // Something an answer covers is not a miss.
   await miss("paper roll", f.other);
   expect(await f.t.run(({ db }) => db.query("guideMisses").collect())).toHaveLength(2);
+});
+
+test("Thai searches are counted by the word, and numbers in Thai digits are not kept", async () => {
+  const f = await setup();
+  const miss = (text: string, token: string) => f.t.mutation(api.guides.missed, { token, projectId: f.projectId, text });
+  await miss("ลิ้นชักเก็บเงินเปิดไม่ออก ๐๘๑๒๓๔๕๖๗๘", TOKEN.customer);
+  await miss("เปิดลิ้นชักยังไง", f.other);
+  const words = (await f.list()).misses.map(item => item.word).sort();
+  expect(words).toContain("ลิ้น");
+  expect(words).toContain("ชัก");
+  const stored = JSON.stringify(await f.t.run(({ db }) => db.query("guideMisses").collect()));
+  expect(stored).not.toContain("๐๘๑");
+  expect(stored).not.toContain("ลิ้นชักเก็บ");
 });

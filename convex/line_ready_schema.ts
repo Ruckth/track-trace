@@ -22,9 +22,14 @@ export const lineReadyTables = {
   }).index("by_project", ["projectId", "removedAt", "on"])
     .index("by_project_number", ["projectId", "number"])
     .index("by_removed", ["removedAt"]),
+  // Who opened which answer today, as a digest, so that one person counts once. Deleted the next day.
+  guideOpens: defineTable({ answerId: v.id("lineAnswers"), who: v.string(), day: v.number() })
+    .index("by_answer_who", ["answerId", "who"])
+    .index("by_day", ["day"]),
   // A word of a search in Guides that found nothing. Staff see it once a second person searched it.
   guideMisses: defineTable({
-    projectId: v.id("projects"), word: v.string(),
+    // `word` is compared, without tone marks; `typed` is how it was first written, which staff read.
+    projectId: v.id("projects"), word: v.string(), typed: v.string(),
     // A digest of the first who searched it, to tell a second one apart. Erased once there is one.
     first: v.optional(v.string()), shared: v.boolean(), count: v.number(), lastAt: v.number(),
   }).index("by_project_word", ["projectId", "word"])

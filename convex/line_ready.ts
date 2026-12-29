@@ -5,11 +5,14 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
+import type { Actor } from "./authz";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { answerWording, answerWords } from "./line_ready_schema";
 import { chatName } from "../shared/line-chat-name";
 import { issueOf } from "./domain/line_compose";
 import { lineProject } from "./domain/line";
+import { requireUsableProject } from "./domain/projects";
+import { hasLegacyAccess } from "./pilot_access";
 import { lineTalkEnabled } from "./domain/line_news";
 import { readPageFile } from "./domain/page_files";
 import { checkWords, heldBack, sendAnswer } from "./domain/line_ready";
@@ -34,10 +37,10 @@ async function full(ctx: Reader, projectId: Id<"projects">) {
   return on.length >= ANSWER_LIMITS.on;
 }
 
-async function answerFor(ctx: Reader, id: Id<"lineAnswers">) {
+async function answerFor(ctx: QueryCtx & { actor: Actor<Id<"customers">> }, id: Id<"lineAnswers">) {
   const answer = await ctx.db.get(id);
   if (!answer) throw new Error("LINE_ANSWER_GONE");
-  await lineProject(ctx, answer.projectId);
+  await requireUsableProject(ctx, ctx.actor, answer.projectId);
   return answer;
 }
 
@@ -56,7 +59,7 @@ const MISSES = 10;
 export const list = staffQuery({
   name: "line_ready:list", args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await lineProject(ctx, projectId);
+    await requireUsableProject(ctx, ctx.actor, projectId);
     // Whether a LINE bot can offer them at all.
     const line = await lineTalkEnabled(ctx) && !!await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", projectId)).first();
     const rows = await answersOf(ctx, projectId).take(ANSWER_LIMITS.kept);
@@ -67,7 +70,7 @@ export const list = staffQuery({
     })));
     const misses = (await ctx.db.query("guideMisses")
       .withIndex("by_project_shared", q => q.eq("projectId", projectId).eq("shared", true)).order("desc").take(MISSES))
-      .map(row => ({ word: row.word, count: row.count }));
+      .map(row => ({ word: row.typed, count: row.count }));
     const waiting = !line ? [] : await ctx.db.query("lineQuestions")
       .withIndex("by_project_state", q => q.eq("projectId", projectId).eq("state", "waiting").gt("expiresAt", Date.now())).take(30);
     const questions = await Promise.all(waiting.map(async row => ({
@@ -153,7 +156,7 @@ export const save = staffMutation({
     pageId: v.optional(v.id("ticketPages")), from: v.optional(questionId),
   },
   handler: async (ctx, { projectId, id, pageId, from, ...input }) => {
-    await lineProject(ctx, projectId);
+    await requireUsableProject(ctx, ctx.actor, projectId);
     const th = wording(input.th), en = wording(input.en), now = Date.now();
     if (!th && !en) throw new Error("INVALID_INPUT");
     const answer = id ? await answerFor(ctx, id) : undefined;
@@ -179,6 +182,7 @@ export const setOn = staffMutation({
   name: "line_ready:setOn", args: { id: answerId, on: v.boolean() },
   handler: async (ctx, { id, on }) => {
     const answer = await answerFor(ctx, id);
+    await lineProject(ctx, answer.projectId);
     if (answer.removedAt !== undefined) throw new Error("LINE_ANSWER_GONE");
     if (answer.on === on) return;
     if (on && await full(ctx, answer.projectId)) throw new Error("LINE_ANSWER_FULL");
@@ -217,7 +221,9 @@ export const restore = staffMutation({
 export const pages = staffQuery({
   name: "line_ready:pages", args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    await lineProject(ctx, projectId);
+    await requireUsableProject(ctx, ctx.actor, projectId);
+    // No page opens in the app without legacy access.
+    if (!await hasLegacyAccess(ctx)) return [];
     const found: { id: Id<"ticketPages">; title: NonNullable<Doc<"ticketPages">["title"]>; reference: string }[] = [];
     let scanned = 0;
     for await (const row of ctx.db.query("ticketPages").withIndex("by_project", q => q.eq("projectId", projectId).eq("state", "published")).order("desc")) {
