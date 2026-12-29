@@ -29,10 +29,12 @@ async function shot(page: Page, name: string) {
 }
 const fits = async (page: Page) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "wider than the window");
 
-async function flow(size: "computer" | "phone", language: Language) {
+async function flow(size: "computer" | "phone", language: Language, look: "light" | "dark" = "light") {
   const device = size === "phone" ? phone : undefined;
   const customer = await open(await browsers.get(), "customer", language, undefined, device);
   const words = kindCopy[language], staffWords = quoteStaffCopy[language];
+  // Staff screens are always dark; a customer's follow their phone or computer.
+  await customer.page.emulateMedia({ colorScheme: look });
   const title = `Sales by day ${size}`;
   const staff = await open(await browsers.get(), "staff", language, undefined, device);
   const owner = staff.token;
@@ -72,11 +74,27 @@ async function flow(size: "computer" | "phone", language: Language) {
     await fits(page);
     await expectAccessible(page, "a Request waiting for the Owner");
     await shot(page, `request-${size}-${language}-staff`);
-    await panel.getByRole("button", { name: staffWords.newPrice, exact: true }).click();
-    await panel.getByLabel(staffWords.baht, { exact: true }).fill("12500");
+    // The keyboard alone: open the price, give up, open it again and send it.
+    const newPrice = panel.getByRole("button", { name: staffWords.newPrice, exact: true });
+    const focused = () => page.evaluate(() => document.activeElement?.closest("section")?.getAttribute("aria-label") ?? document.activeElement?.tagName);
+    await newPrice.focus();
+    await page.keyboard.press("Enter");
+    const amount = panel.getByLabel(staffWords.baht, { exact: true });
+    await amount.and(page.locator(":focus")).waitFor();
+    await panel.getByRole("button", { name: copy(language, "cancel"), exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await newPrice.waitFor();
+    assert.equal(await focused(), staffWords.request);
+    await newPrice.focus();
+    await page.keyboard.press("Enter");
+    // Save is off, and one line says why.
+    await amount.fill("twelve");
+    await panel.getByText(staffWords.needBaht, { exact: true }).waitFor();
+    await amount.fill("๑๒,500");
     await shot(page, `request-${size}-${language}-price`);
-    await panel.getByRole("button", { name: staffWords.saveAndAsk, exact: true }).click();
+    await page.keyboard.press("Enter");
     await panel.getByText(staffWords.asked, { exact: true }).waitFor();
+    assert.equal(await focused(), staffWords.request);
 
     // The customer reads what, how much and how long, and says yes.
     const quote = (await convex.query(api.quotes.forTicket, { token: owner, ticketId: id, today: Date.now() }))!.quote!;
@@ -101,6 +119,9 @@ async function flow(size: "computer" | "phone", language: Language) {
     assert.equal(started.status, "in_progress");
     assert.ok(started.plannedFor);
     await shot(page, `request-${size}-${language}-started`);
+    // A new price takes the yes away, and the fourth mark says that work had begun.
+    await convex.mutation(api.quotes.write, { token: owner, id, baht: 12_600, days: 5, gets: "A list of sales by day", expectedVersion: (await read()).version });
+    await panel.getByText(staffWords.startedEarly, { exact: true }).waitFor();
     await button(copy(language, "detailHistory")).click();
     await page.getByText(quoteHistoryCopy[language].yes).first().waitFor();
     await page.getByText(/฿12,500/).first().scrollIntoViewIfNeeded();

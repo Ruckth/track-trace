@@ -60,8 +60,8 @@ export const markTicketRead = customerMutation({
     const member = await inboxMembership(ctx, ticket.projectId, customerId);
     if (!member) return false;
     // Of this person only: a Ticket has an item for each colleague who was told.
-    const rows = await ctx.db.query("customerInbox").withIndex("by_member_read", q => q.eq("memberId", member._id).eq("readAt", undefined)).order("desc")
-      .filter(q => q.eq(q.field("ticketId"), ticket._id)).take(200);
+    const rows = await ctx.db.query("customerInbox").withIndex("by_member_ticket", q =>
+      q.eq("memberId", member._id).eq("ticketId", ticket._id).eq("readAt", undefined)).order("desc").take(200);
     let changed = false;
     for (const item of rows) {
       if (args.upTo !== undefined && item._creationTime > args.upTo) continue;

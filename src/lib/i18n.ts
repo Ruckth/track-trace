@@ -184,6 +184,7 @@ const errorKeys: Record<string, TranslationKey> = {
   INVALID_URGENCY_SCORE: "invalidUrgencyScore",
   PLANNED_UNDO_UNAVAILABLE: "undoUnavailable",
   CUSTOMER_UNDO_UNAVAILABLE: "undoUnavailable",
+  CUSTOMER_UNDO_UNAVAILABLE_SAID: "undoUnavailable",
   INVALID_PLANNED_DAY: "invalidPlannedDay",
   PLANNED_TICKET_CLOSED: "plannedTicketClosed",
   STAFF_ONLY: "staffOnlyAction",

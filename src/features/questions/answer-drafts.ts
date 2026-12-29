@@ -2,7 +2,11 @@ import { forgetKept, type Store } from "@/lib/kept-words";
 import type { Answers } from "./answer-logic";
 
 /** Unsent answers, kept on this device for one customer and one ask. */
-export type AnswerDraft = { answers: Answers; index: number; editing?: boolean };
+export type AnswerDraft = {
+  answers: Answers; index: number; editing?: boolean;
+  /** When the answer they would take the place of was given. Null: there was none. */
+  replaces?: number | null;
+};
 
 const PREFIX = "track-ease.answers.";
 /** Keeps answers while the page stays open, also where storage is blocked. */

@@ -6,7 +6,9 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { ASK_LIMITS, type AskExample } from "../../shared/customer-asks";
+import { declined } from "../../shared/request";
 import { hasCustomer } from "../authz";
+import { namesAmount } from "./ask_price";
 import { dropUnreadAskAlerts } from "./inbox";
 import { currentReply } from "./turn";
 
@@ -45,6 +47,7 @@ export async function openAskSummaries(ctx: Reader, ticketId: Id<"tickets">): Pr
       ...(ask.neededBy === undefined ? {} : { neededBy: ask.neededBy }),
       ...(ask.remindedAt === undefined ? {} : { remindedAt: ask.remindedAt }),
       ...(example ? { example: { kind: example.kind, text: examplePreview(example) } } : {}),
+      ...(namesAmount(ask.title, questions) ? { amount: true as const } : {}),
     };
   }));
 }
@@ -89,7 +92,7 @@ export async function askStatusHooks(ctx: MutationCtx, input: {
   return {
     ...(moved ? { openAsks: await openAskSummaries(ctx, doc._id) } : {}),
     // An undo puts the check back as it was; any other way into Resolved asks again.
-    ...(after === "done" ? { customerCheck: source ? source.before?.customerCheck : hasCustomer(doc) && !(doc.kind === "request" && doc.quote?.no) ? "asked" as const : undefined }
+    ...(after === "done" ? { customerCheck: source ? source.before?.customerCheck : hasCustomer(doc) && !declined(doc) ? "asked" as const : undefined }
       : before === "done" ? { customerCheck: undefined } : {}),
     // Undo gives back whose turn it was, and a withdrawn question's wording leaves the preview.
     ...(source || withdrawn.length ? { latestReply: await currentReply(ctx, { _id: doc._id, status: after }, asks, source?._id) } : {}),

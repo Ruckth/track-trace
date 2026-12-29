@@ -8,10 +8,14 @@ import type { Locator, Page } from "playwright";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { customersCopy } from "../../src/features/customers/customers-copy";
+import { lineCopy } from "../../src/features/line/line-copy";
+import { colleagueCopy } from "../../src/features/questions/colleague-copy";
+import { questionCopy } from "../../src/features/questions/question-copy";
 import { staffCopy } from "../../src/lib/staff-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy, localIdentityAdmin, open, projectSwitcher, seed, signIn, suiteBrowser, workflowTest as test, type Language } from "./harness";
+import { lineGroup, until } from "./line-group";
 
 const browsers = suiteBrowser();
 after(() => browsers.close());
@@ -66,8 +70,8 @@ async function choose(scope: Page | Locator, page: Page, label: string, typed: s
   await scope.getByRole("combobox", { name: label, exact: true }).fill(typed);
   await page.getByRole("option", { name: option }).click();
 }
-async function openCustomers(page: Page, language: Language) {
-  if (language === "th") await projectSwitcher(page, language).click();
+async function openCustomers(page: Page, language: Language, narrow = language === "th") {
+  if (narrow) await projectSwitcher(page, language).click();
   else await button(page, staffCopy[language].manageProject).click();
   await page.getByRole("menuitem", { name: copy(language, "projectMembers"), exact: true }).click();
 }
@@ -246,6 +250,256 @@ test("customers: people of one customer read each other's names, and only its pe
       await expectAccessible(page, `an issue of a colleague ${language}`);
       await fits(page);
       assert.equal(await page.getByText(f.clinic.name).count(), 0, "nobody is told what their customer is called here");
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+/** What the field for a customer shows after a press on Submit, and that nothing was made by it. */
+async function held(form: Locator, name: string, words: string, says: string) {
+  const field = form.getByRole("combobox", { name, exact: true });
+  await form.getByText(says, { exact: true }).waitFor();
+  assert.deepEqual([await field.inputValue(), await field.evaluate(element => element === document.activeElement)], [words, true]);
+}
+
+test("customers: a name that was typed and not chosen is never dropped, nor saved as the one chosen before", { timeout: 180_000 }, async () => {
+  const f = await project();
+  const made = async () => (await convex.query(api.tickets.pageTickets, { token: seed.sessions[0], projectId: f.projectId, lifecycle: "active", paginationOpts: { numItems: 20, cursor: null } })).page;
+  for (const [name, language, device] of [["computer", "en", { viewport: { width: 1280, height: 800 } }], ["tablet", "en", { viewport: { width: 820, height: 1180 }, hasTouch: true }], ["phone", "th", phone]] as const) {
+    const c = customersCopy[language], finger = name !== "computer", before = (await made()).length;
+    const { page, context, errors } = await open(await browsers.get(), "staff", language, undefined, device);
+    const press = async (target: Locator) => finger ? await target.tap() : await target.click();
+    try {
+      await page.goto(`${baseURL}/staff?project=${f.key}&view=queue`);
+      const start = async () => { await press(button(page, copy(language, "newTicket")).filter({ visible: true }).first()); return page.locator("[role=dialog]"); };
+      // By its words: an open list hides the rest from a screen reader, and a finger or a mouse reaches it all the same.
+      const form = await start(), send = form.locator("button", { hasText: copy(language, "submitTicket") }), forWhom = form.getByRole("combobox", { name: c.forWhom, exact: true });
+      const person = form.getByLabel(c.person, { exact: true }), title = `Typed ${name}`;
+
+      // Closed with nothing but a customer in it, the next one starts with nobody.
+      await forWhom.fill("rim nam");
+      await press(page.getByRole("option", { name: new RegExp(`^${f.dental.name}`) }));
+      await form.getByText(c.allRead(f.dental.name), { exact: true }).waitFor();
+      await press(button(form, copy(language, "closeDialog")));
+      await form.waitFor({ state: "detached" });
+      await start();
+      assert.equal(await forWhom.inputValue(), "");
+      assert.equal(await person.count(), 0);
+
+      // Chosen, then typed over with a part of another name: the one before is gone from everything the form says.
+      await form.locator("#title").fill(title);
+      await forWhom.fill("rim nam");
+      await press(page.getByRole("option", { name: new RegExp(`^${f.dental.name}`) }));
+      await person.waitFor();
+      await forWhom.fill("Baan Suan");
+      await person.waitFor({ state: "detached" });
+      assert.equal(await form.getByText(f.dental.name, { exact: false }).count(), 0);
+      await press(send);
+      await held(form, c.forWhom, "Baan Suan", c.chooseOrClear);
+      await shot(page, `customers-${name}-typed`);
+      await expectAccessible(page, `a customer that is not chosen, ${name}`);
+      await page.keyboard.press("Tab");
+      assert.equal(await forWhom.inputValue(), "Baan Suan");
+
+      // The whole name of the only one called so: it is chosen and shown first, and the next press saves it.
+      await forWhom.fill(`  ${f.clinic.name.toLowerCase()} `);
+      await press(send);
+      await held(form, c.forWhom, f.clinic.name, c.chosenNow(f.clinic.name));
+      await form.getByText(c.allRead(f.clinic.name), { exact: true }).waitFor();
+      await shot(page, `customers-${name}-chosen`);
+      assert.equal((await made()).length, before);
+      // Tab does the same without a press on Submit.
+      await forWhom.fill(f.dental.name);
+      await page.waitForTimeout(400);
+      await page.keyboard.press("Tab");
+      await form.getByText(c.allRead(f.dental.name), { exact: true }).waitFor();
+      await forWhom.fill(f.clinic.name);
+      await page.waitForTimeout(400);
+      await page.keyboard.press("Tab");
+      await form.getByText(c.allRead(f.clinic.name), { exact: true }).waitFor();
+      await press(send);
+      await form.waitFor({ state: "detached" });
+      const [ticket, ...rest] = (await made()).filter(row => row.title === title);
+      assert.deepEqual([ticket.customer?.name, rest.length], [f.clinic.name, 0]);
+      await fits(page);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test("customers: a new LINE chat is not approved while a name stands unchosen in its field", { timeout: 120_000 }, async () => {
+  const { key, projectId, chat } = await lineGroup("H"), c = customersCopy.en, l = lineCopy.en;
+  const name = `Baan Suan Clinic ${key}`;
+  const { businessId } = await convex.mutation(api.businesses.create, { token: seed.sessions[0], projectId, name });
+  await admin(internal.seed.installBrowserCustomer, { projectId, businessId, displayName: "Nok" });
+  const now = async () => {
+    const [bot] = await convex.query(api.line.listBots, { token: seed.sessions[0], projectId });
+    return (await convex.query(api.line.listChats, { token: seed.sessions[0], botId: bot._id }))[0];
+  };
+  const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, phone);
+  try {
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    const field = page.getByRole("combobox", { name: l.customerOptional, exact: true });
+    const approve = page.locator("form").filter({ has: field }).locator('button[type="submit"]');
+    await field.fill("Baan");
+    await approve.tap();
+    await held(page.locator("form").filter({ has: field }), l.customerOptional, "Baan", c.chooseOrClear);
+    await shot(page, "customers-line-typed");
+    assert.equal((await now()).state, "pending");
+    await field.fill(name);
+    await approve.tap();
+    await page.getByText(c.chosenNow(name), { exact: true }).waitFor();
+    await approve.tap();
+    await until(async () => (await now()).state === "active", "the approved chat");
+    assert.equal((await now()).businessId, businessId);
+
+    // Its person moves away: the form says so, and saving it as it stands works.
+    const person = (await convex.query(api.businesses.list, { token: seed.sessions[0], projectId })).customers.find(row => row.businessId === businessId)!.people[0].personId;
+    const settings = { token: seed.sessions[0], chatId: chat._id, joinedAt: chat.joinedAt, approve: false, notify: "own" as const, allowCreate: true };
+    await convex.mutation(api.line.updateChat, { ...settings, customer: { businessId, personId: person } });
+    await convex.mutation(api.businesses.movePerson, { token: seed.sessions[0], projectId, personId: person, to: { name: `Rim Nam Dental ${key}` }, bring: false });
+    const [bot] = await convex.query(api.line.listBots, { token: seed.sessions[0], projectId });
+    await page.goto(`${baseURL}/staff/settings/line?project=${key}`);
+    await page.getByRole("button", { name: new RegExp(`^${bot.name} `) }).tap();
+    await button(page, l.edit).tap();
+    const dialog = page.getByRole("dialog", { name: l.editChat, exact: true });
+    await dialog.getByText(l.personMoved("Nok"), { exact: false }).waitFor();
+    await shot(page, "customers-line-moved");
+    await expectAccessible(page, "a chat whose person moved");
+    await button(dialog, l.save).tap();
+    await dialog.waitFor({ state: "detached" });
+    const saved = await now();
+    assert.deepEqual([saved.businessId, saved.ownerCustomerId, saved.personMoved], [businessId, undefined, undefined]);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("customers: the second of two colleagues who answer at once reads the first answer and keeps their own", { timeout: 180_000 }, async () => {
+  const f = await project(), till = await f.issue(f.som.username, "Which till is it?", "One of them stops.");
+  const send = async (title: string, prompt: string, options: string[]) => {
+    const { id, revision } = await convex.mutation(api.asks.saveDraft, { token: seed.sessions[0], ticketId: till.id, title, requestId: crypto.randomUUID(),
+      questions: [{ id: "q1", prompt, answer: "one", required: true, options: options.map((label, at) => ({ id: `o${at}`, label })) }] });
+    await convex.mutation(api.asks.send, { token: seed.sessions[0], id, expectedRevision: revision });
+    return id;
+  };
+  for (const [name, language, device] of [["computer", "en", { viewport: { width: 1280, height: 800 } }], ["tablet", "en", { viewport: { width: 820, height: 1180 } }], ["phone", "th", phone]] as const) {
+    const c = colleagueCopy[language], q = questionCopy[language];
+    const askId = await send(`Tills ${name}`, "Which till stops?", ["The one by the door", "The one at the bar"]);
+    const { page, context, errors } = await open(await browsers.get(), "customer", language, undefined, device, f.nok.username, f.key);
+    try {
+      await page.goto(`${baseURL}/customer?project=${f.key}&ticket=${till.id}&ask=${askId}`);
+      const view = page.locator("[data-answer-view]");
+      await view.getByRole("radio", { name: "The one at the bar" }).check({ force: true });
+      // Som is faster.
+      await convex.mutation(api.asks.answer, { token: await f.tokenOf(f.som.username), id: askId, answers: [{ questionId: "q1", choices: ["o0"] }], requestId: crypto.randomUUID(), replaces: null });
+      await view.getByText(c.answeredBy("Som"), { exact: true }).waitFor();
+      const mine = view.locator("section").filter({ has: page.getByRole("heading", { name: c.notSent, exact: true }) });
+      await mine.getByText("The one at the bar", { exact: true }).waitFor();
+      await shot(page, `customers-${name}-second-answer`);
+      await expectAccessible(page, `a second answer, ${name}`);
+      await fits(page);
+      // The words are there after a reload as well.
+      await page.reload();
+      await mine.getByText("The one at the bar", { exact: true }).waitFor();
+      await button(mine, c.useMine).click();
+      assert.equal(await view.getByRole("radio", { name: "The one at the bar" }).isChecked(), true);
+      await button(view, q.send).click();
+      await view.getByText(q.sent, { exact: true }).waitFor();
+      assert.deepEqual((await convex.query(api.asks.get, { token: seed.sessions[0], id: askId })).answers, [{ questionId: "q1", choices: ["o1"] }]);
+
+      // An amount in a question: a colleague reads it and who decides, and has nothing to press.
+      const price = await send(`Reader ${name}`, "Which reader?", ["The small one, 4,500 baht", "The large one, 8,000 baht"]);
+      await page.goto(`${baseURL}/customer?project=${f.key}&ticket=${till.id}&ask=${price}`);
+      await view.getByText(c.price("Som"), { exact: true }).waitFor();
+      await view.getByText("The small one, 4,500 baht", { exact: true }).waitFor();
+      assert.deepEqual([await view.getByRole("radio").count(), await button(view, q.send).count()], [0, 0]);
+      await shot(page, `customers-${name}-price`);
+      await expectAccessible(page, `a price for a colleague, ${name}`);
+      await fits(page);
+      assert.deepEqual(errors, []);
+      for (const id of [askId, price]) await convex.mutation(api.asks.withdraw, { token: seed.sessions[0], id }).catch(() => undefined);
+    } finally { await context.close(); }
+  }
+});
+
+test("customers: the Owner reads what stays before a person moves, and finds people by username and when disabled", { timeout: 180_000 }, async () => {
+  const f = await project(), c = customersCopy.en;
+  const one = await f.issue(f.som.username, "Drawer sticks", "It opens halfway."), two = await f.issue(f.som.username, "Scanner beeps", "All the time.");
+  await convex.mutation(api.conversations.send, { token: await f.tokenOf(f.nok.username), id: one.id, body: "Mine too", requestId: crypto.randomUUID() });
+  // The search shows once there are more than a few.
+  for (let at = 1; at <= 8; at++) await convex.mutation(api.businesses.create, { token: seed.sessions[0], projectId: f.projectId, name: `Café Nine ${f.mark} ${at}` });
+  for (const [name, device] of [["computer", { viewport: { width: 1280, height: 800 } }], ["tablet", { viewport: { width: 820, height: 1180 } }]] as const) {
+    const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, device);
+    try {
+      await page.goto(`${baseURL}/staff?project=${f.key}&view=table`);
+      await openCustomers(page, "en", name === "tablet");
+      const list = page.getByRole("dialog"), search = list.getByRole("searchbox", { name: c.find });
+      await search.fill(f.som.username);
+      // On the tablet Som has moved already.
+      const [theirs, others] = name === "computer" ? [f.clinic, f.dental] : [f.dental, f.clinic];
+      const found = list.getByRole("button", { name: new RegExp(`^${theirs.name}`) });
+      await found.waitFor();
+      assert.equal(await list.getByRole("button", { name: new RegExp(`^${others.name}`) }).count(), 0);
+      await shot(page, `customers-${name}-by-username`);
+      await expectAccessible(page, `customers found by a username, ${name}`);
+      await fits(page);
+      await found.click();
+      if (name === "tablet") {
+        await button(list, c.forPerson("Som")).waitFor();
+        await shot(page, `customers-${name}-one`);
+        continue;
+      }
+      await button(list, c.forPerson("Som")).click();
+      await page.getByRole("menuitem", { name: c.move, exact: true }).click();
+      const move = page.getByRole("dialog", { name: c.moveTitle("Som"), exact: true });
+      // Words that are nobody yet do not move anybody either.
+      await move.getByRole("combobox", { name: c.moveTo, exact: true }).fill("rim");
+      // The open list lies over the button here, so it is closed first.
+      await move.getByText(f.clinic.name, { exact: true }).click();
+      await button(move, c.moveNow).click();
+      await held(move, c.moveTo, "rim", c.chooseOrClear);
+      await choose(move, page, c.moveTo, "rim nam", new RegExp(`^${f.dental.name}`));
+      await move.getByLabel(c.bring, { exact: true }).check();
+      await move.getByText(c.bringStays(1, false, f.clinic.name), { exact: false }).waitFor();
+      await move.getByText(c.reportsStay(f.clinic.name), { exact: false }).waitFor();
+      await shot(page, `customers-${name}-move`);
+      await expectAccessible(page, "moving a person whose Ticket stays");
+      await button(move, c.moveNow).click();
+      await move.waitFor({ state: "detached" });
+      await until(async () => (await f.read(two.id)).customer?.name === f.dental.name, "the Ticket that goes along");
+      assert.equal((await f.read(one.id)).customer?.name, f.clinic.name);
+      // A disabled person is still found, so that the Owner can turn them on again.
+      const { personId } = (await convex.query(api.businesses.list, { token: seed.sessions[0], projectId: f.projectId })).customers.find(row => row.businessId === f.dental.businessId)!.people.find(person => person.name === "Ploy")!;
+      await convex.mutation(api.identity.setCustomerAccess, { token: seed.sessions[0], customerId: personId, status: "disabled" });
+      await page.goto(`${baseURL}/staff?project=${f.key}&view=table`);
+      await openCustomers(page, "en");
+      await search.fill("ploy");
+      await list.getByRole("button", { name: new RegExp(`^${f.dental.name}`) }).waitFor();
+      await shot(page, `customers-${name}-disabled`);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  }
+});
+
+test("customers: two long names that differ at the end can be told apart in the table", { timeout: 120_000 }, async () => {
+  const f = await project(), token = seed.sessions[0];
+  const names = ["North", "South"].map(end => `Baan Suan Dental Clinic and Laboratory ${f.mark}, Branch ${end}`);
+  for (const name of names) {
+    const { businessId } = await convex.mutation(api.businesses.create, { token, projectId: f.projectId, name });
+    await convex.mutation(api.tickets.createTicket, { token, projectId: f.projectId, title: `Printer of ${name.slice(-5)}`, description: "", media: [], customer: { businessId }, requestId: crypto.randomUUID() });
+  }
+  for (const [name, viewport] of [["computer", { width: 1280, height: 800 }], ["wide", { width: 1600, height: 900 }], ["tablet", { width: 820, height: 1180 }]] as const) {
+    const { page, context, errors } = await open(await browsers.get(), "staff", "en", undefined, { viewport });
+    try {
+      await page.goto(`${baseURL}/staff?project=${f.key}&view=table`);
+      for (const whole of names) {
+        const cell = page.locator("#staff-ticket-results").getByTitle(whole, { exact: true }).filter({ visible: true }).first();
+        await cell.waitFor();
+        assert.equal(await cell.innerText(), whole);
+        assert.equal(await cell.evaluate(element => element.scrollHeight <= element.clientHeight + 1 && element.scrollWidth <= element.clientWidth + 1), true, `${whole} is cut at ${viewport.width}`);
+      }
+      await shot(page, `customers-${name}-table`);
+      await fits(page);
       assert.deepEqual(errors, []);
     } finally { await context.close(); }
   }

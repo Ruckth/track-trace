@@ -94,7 +94,7 @@ export function personNames(ctx: Reader) {
   return async (id: Id<"customers"> | undefined) => id && (await read(id))?.displayName;
 }
 
-type Row = Pick<Doc<"tickets">, "businessId" | "ownerCustomerId" | "origin" | "createdVia" | "toldVia">;
+type Row = Pick<Doc<"tickets">, "businessId" | "ownerCustomerId" | "origin" | "createdVia" | "toldVia" | "senderId">;
 /**
  * Who a Ticket is for, for one reader. Staff read the names of the customer and its own person, and in a list the
  * customer's only: a Ticket is read far more often than its customer is changed, so the ids come with that. The people of the customer read which of them sent it, when it was not they themselves.
@@ -110,20 +110,23 @@ export function customerReader(ctx: Reader & { actor: LiveActor }, inList = fals
         ...(row.toldVia && !inList ? { toldVia: row.toldVia } : {}),
       };
     }
+    const sender = row.senderId ?? row.ownerCustomerId;
+    if (row.origin !== "customer" || !sender || sender === actor.customerId) return {};
     // In a LINE group anybody can have written it, so there it says no name.
-    const owner = row.ownerCustomerId && row.origin === "customer" && row.createdVia !== "line" ? await person(row.ownerCustomerId) : undefined;
-    return owner && isColleague(actor, owner) ? { sentBy: owner.displayName } : {};
+    return { sentBy: row.createdVia === "line" ? NOBODY_NAMED : nameFor(actor, await person(sender)) };
   };
 }
 export type TicketCustomer = { name: string; person?: string };
 
-/** The latest reply without the id of its writer. The customer's people read a name when it was a colleague. */
+/** The latest reply without the id of its writer. The customer's people read who it was, when it was not they themselves. */
 export function replyReader(ctx: Reader & { actor: LiveActor }) {
   const person = readOnce((id: Id<"customers">) => ctx.db.get(id)), { actor } = ctx;
-  return async (reply: Doc<"tickets">["latestReply"]): Promise<{ latestReply?: Omit<NonNullable<typeof reply>, "from"> & { by?: string } }> => {
-    if (!reply) return {};
-    const { from, ...latestReply } = reply, writer = from && actor.role === "customer" ? await person(from) : undefined;
-    return { latestReply: { ...latestReply, ...(writer && isColleague(actor, writer) ? { by: writer.displayName } : {}) } };
+  return async (row: Pick<Doc<"tickets">, "latestReply" | "ownerCustomerId">): Promise<{ latestReply?: Omit<NonNullable<typeof row.latestReply>, "from" | "inLine"> & { by?: string } }> => {
+    if (!row.latestReply) return {};
+    // Before replies kept their writer, only the Ticket's own person could write one.
+    const { from = row.ownerCustomerId, inLine, ...latestReply } = row.latestReply;
+    if (actor.role !== "customer" || latestReply.role !== "customer" || !from || from === actor.customerId) return { latestReply };
+    return { latestReply: { ...latestReply, by: inLine ? NOBODY_NAMED : nameFor(actor, await person(from)) } };
   };
 }
 
@@ -132,9 +135,16 @@ export const isColleague = (reader: LiveActor, person: Doc<"customers">) =>
   reader.businessId !== undefined && person.businessId === reader.businessId && person._id !== reader.customerId;
 
 /**
+ * Written by somebody else, of whom the reader learns no more: a person who has moved away since, or one of the customer
+ * the Ticket had before. The screens show a neutral word for it, and never "You".
+ */
+const NOBODY_NAMED = "";
+const nameFor = (reader: LiveActor, writer: Doc<"customers"> | null) => writer && isColleague(reader, writer) ? writer.displayName : NOBODY_NAMED;
+
+/**
  * Which of the customer's people wrote something. Staff read it when it was not the Ticket's own person, whom the
- * Ticket names already; the customer's people read it when it was a colleague. What was written in LINE carries the
- * account of the chat, not its writer, so there it says no name.
+ * Ticket names already; the customer's people read it when it was a colleague, and that it was not they when it was
+ * somebody else (`NOBODY_NAMED`). What was written in LINE carries the account of the chat, not its writer, so there it says no name.
  */
 export function customerWriterReader(ctx: Reader & { actor: LiveActor }, ticket: Pick<Doc<"tickets">, "ownerCustomerId">) {
   const person = readOnce((id: Id<"customers">) => ctx.db.get(id)), session = readOnce((id: Id<"sessionAdmissions">) => ctx.db.get(id)), { actor } = ctx;
@@ -142,7 +152,8 @@ export function customerWriterReader(ctx: Reader & { actor: LiveActor }, ticket:
     if (!row.customerId || row.customerId === (actor.role === "staff" ? ticket.ownerCustomerId : actor.customerId)) return {};
     if ((await session(sessionId))?.method === "line") return actor.role === "staff" ? {} : { lineName: "" };
     const writer = await person(row.customerId);
-    return writer && (actor.role === "staff" || isColleague(actor, writer)) ? { by: writer.displayName } : {};
+    if (actor.role === "customer") return { by: nameFor(actor, writer) };
+    return writer ? { by: writer.displayName } : {};
   };
 }
 
@@ -186,14 +197,19 @@ export async function chosenCustomer(ctx: MutationAccess, projectId: Id<"project
   return await ticketCustomer(ctx, { businessId: choice.businessId, ownerCustomerId: choice.personId });
 }
 
-/** The people of a customer who are in this Project and may sign in. Bounded: past it, nobody is alerted twice as well. */
+/** Active people of one customer that are looked through for those in a Project. */
+const ACTIVE_PEOPLE = 1_000;
+/**
+ * The people of a customer who are in this Project and may sign in. Bounded: past it, nobody is alerted twice as well.
+ * Somebody disabled, or in other Projects only, takes nobody's place.
+ */
 export async function peopleInProject(ctx: Reader, projectId: Id<"projects">, businessId: BusinessId) {
-  const people = await ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId)).take(CUSTOMERS_LIMIT.people);
+  const people = await ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId).eq("status", "active")).take(ACTIVE_PEOPLE);
   const rows = await Promise.all(people.map(async person => {
     const member = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique();
     return { person, member };
   }));
-  return rows.flatMap(({ person, member }) => member && person.status === "active" ? [{ person, member }] : []);
+  return rows.flatMap(({ person, member }) => member ? [{ person, member }] : []).slice(0, CUSTOMERS_LIMIT.people);
 }
 
 /** Every Project somebody is in lists their customer. */

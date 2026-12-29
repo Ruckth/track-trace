@@ -53,6 +53,8 @@ ask with a `pageId`, so states, alerts, locking and `./ticket answers` are the s
   the page can be neither taken back nor removed (`PAGE_ANSWERED`), because the answer is about it.
 - Price rows that can be switched on become one more question, "What would you like to add?".
   A price alone asks nothing.
+- Who may answer about a price is in [identity.md](identity.md#who-may-read-a-ticket): give the
+  question that starts the work the id `start`, or every answer needs the Ticket's own person.
 - A question has one text for everybody, so a page in two languages asks in Thai.
 
 The customer answers in the app with the page beside the question: on a phone the design is

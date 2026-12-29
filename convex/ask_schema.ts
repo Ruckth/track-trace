@@ -14,8 +14,10 @@ export const latestReplyValidator = v.object({
   photos: v.optional(v.number()),
   // The excerpt sums up answers, so built-in words like "Yes" can follow the reader's language.
   fromAnswers: v.optional(v.literal(true)),
-  // Which of the customer's people wrote it in the app. Never sent as it is: their colleagues read a name.
+  // Which of the customer's people wrote it. Never sent as it is: their colleagues read a name.
   from: v.optional(v.id("customers")),
+  // Written in LINE, where the account is the chat's: its writer can be somebody else, so it names nobody.
+  inLine: v.optional(v.literal(true)),
 });
 
 const exampleValidator = v.union(
@@ -42,6 +44,8 @@ export const openAskValidator = v.object({
   id: v.id("customerAsks"), kind: askKind, title: v.string(), questionCount: v.number(),
   neededBy: v.optional(v.number()), sentAt: v.number(), remindedAt: v.optional(v.number()),
   example: v.optional(v.object({ kind: v.union(v.literal("text"), v.literal("code")), text: v.string() })),
+  // It names an amount, so only the Ticket's own person answers it.
+  amount: v.optional(v.literal(true)),
 });
 
 export const customerCheckValidator = v.union(v.literal("asked"), v.literal("confirmed"));
@@ -56,6 +60,8 @@ export const askTables = {
     pageId: v.optional(v.id("ticketPages")),
     // The price of a Request. The screens show it beside the question; no message text holds it.
     price: v.optional(askPriceValidator),
+    // Whom that price was asked of. Another customer the Ticket goes to later cannot read it.
+    priceFor: v.optional(v.object({ customerId: v.id("customers"), businessId: v.optional(v.id("businesses")) })),
     // The step is done with the answer. It cannot change any more and is no longer news.
     usedAt: v.optional(v.number()),
     // Digest of the input that created the row, so a retry survives later edits.

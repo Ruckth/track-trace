@@ -5,13 +5,13 @@
  */
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import type { MutationCtx } from "../_generated/server";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { actorFields, assertOwnerActor, type LiveActor } from "../authz";
 import { ticketKind } from "../quote_schema";
 import { projectInDeployment } from "../pilot_access";
 import { nextWorkday } from "../../shared/planned-day";
 import { requireCurrentVersion } from "../../shared/ticket-state";
-import { cleanPrice, oneLineOf, samePrice } from "../../shared/request";
+import { cleanPrice, oneLineOf, samePrice, priceHolds } from "../../shared/request";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { ASK_LIMITS } from "../../shared/customer-asks";
 import { askPrice, reopenPrice, takeBackPrice, type StaffWrite } from "./asks";
@@ -56,7 +56,7 @@ async function record(ctx: Write, before: Ticket, changes: Pick<Ticket, "quote">
 }
 
 /** Its own person can be asked while they still belong to the Ticket's customer. */
-async function askable(ctx: MutationCtx, doc: Ticket) {
+async function askable(ctx: QueryCtx, doc: Ticket) {
   const person = doc.ownerCustomerId && await ctx.db.get(doc.ownerCustomerId);
   return !!person && person.status === "active" && person.businessId === doc.businessId && doc.status !== "done"
     && (doc.openAsks?.length ?? 0) < ASK_LIMITS.openPerTicket;
@@ -73,6 +73,8 @@ export const setKind = mutationOperation({
   handler: async (ctx, args) => {
     const doc = await stepOn(ctx, args.id, args.expectedVersion);
     if (doc.kind === args.kind) return { eventId: null, version: doc.version };
+    // The start block would otherwise be one tap from gone. Before a price is written anybody corrects a wrong choice.
+    if (args.kind === "problem" && priceHolds(doc)) assertOwnerActor(ctx.actor);
     let { quote } = doc;
     // A problem asks no price. The written one stays, for a change back.
     if (args.kind === "problem" && quote?.askId) {
@@ -188,7 +190,7 @@ export const undo = mutationOperation({
     if ((after.quote?.ok && !before.quote?.ok) || (after.quote?.change && !before.quote?.change) || (after.quote?.without && !before.quote?.without)) assertOwnerActor(ctx.actor);
     if (after.quote?.askId && after.quote.askId !== before.quote?.askId) await takeBackPrice(ctx, doc._id, after.quote.askId);
     let quote = before.quote;
-    if (quote?.askId && quote.askId !== after.quote?.askId && !await reopenPrice(ctx, doc._id, quote.askId)) {
+    if (quote?.askId && quote.askId !== after.quote?.askId && !await reopenPrice(ctx, doc._id, quote.askId, event.createdAt)) {
       const { askId: _ask, ...rest } = quote;
       quote = rest;
     }
@@ -216,6 +218,8 @@ export const forTicket = queryOperation({
     }
     return {
       offeredDay, quote, person: person?.displayName,
+      // Whether an Owner's OK asks the customer at once, so the button can say so.
+      asksAtOnce: await askable(ctx, doc),
       names: { writer, approver, changer, skipper },
       // Withdrawn under Questions, or with the Ticket resolved: it can be sent again.
       asked: ask?.state === "open" ? "open" as const : ask?.state === "answered" ? "answered" as const : undefined,

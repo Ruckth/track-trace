@@ -1,17 +1,18 @@
 import { Check, Minus } from "lucide-react";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Section } from "@/components/ui/section";
 import { useTicketOperations } from "@/features/tickets/use-ticket-operations";
+import { focusIsFree } from "@/lib/focus";
 import { localizeError, useCopy, useI18n } from "@/lib/i18n";
 import type { Ticket } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
 import { cn } from "@/lib/utils";
 import { baht } from "../../../shared/page-templates/client/sums";
 import { bangkokDay, dayName } from "../../../shared/planned-day";
-import { PRICE_LIMITS, startNeeds } from "../../../shared/request";
+import { PRICE_LIMITS, startNeeds, wholeNumber } from "../../../shared/request";
 import { CLOSING_LIMIT } from "../../../shared/ticket-closing";
 import { useIsOwner, useQuote, useQuoteActions, type QuoteView } from "./adapters/quotes";
 import { quoteStaffCopy } from "./staff-copy";
@@ -44,11 +45,21 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
   const [open, setOpen] = useState<Open>(null);
   const [line, setLine] = useState("");
   const [failed, setFailed] = useState("");
-  const { quote, names, person, asked, offeredDay: day } = view;
+  const { quote, names, person, asked, asksAtOnce, offeredDay: day } = view;
   const price = quote?.price;
   const done = ticket.status === "done";
   const needs = startNeeds({ kind: ticket.kind, quote });
+  const started = ticket.status === "in_progress" || (done && !ticket.declined);
+  // Work that began without the yes says so, also when the Ticket became a Request afterwards.
+  const early = started && !quote?.yes;
   const target = { id: ticket._id, expectedVersion: ticket.version };
+  // A form, or a button that did its work, leaves the panel. The keyboard stays with the next step.
+  const steps = useRef<HTMLDivElement>(null), used = useRef(false);
+  useEffect(() => {
+    if (!used.current || open || !focusIsFree(null)) return;
+    const next = steps.current?.querySelector("button");
+    if (next) { used.current = false; next.focus({ preventScroll: true }); }
+  }, [open, ticket.version, asked]);
   const show = (next: Open, value = "") => { setLine(value); setFailed(""); setOpen(next); };
 
   async function write(call: () => Promise<unknown>) {
@@ -69,7 +80,8 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
   const lineLabel = open === "change" ? copy.changeLine : open === "goOn" ? copy.goOnReason : copy.closingLine;
   const lineAction = open === "change" ? copy.change : open === "goOn" ? copy.goOn : copy.close;
 
-  return <Section as="section" aria-label={copy.request} className="space-y-2 text-sm">
+  return <Section as="section" aria-label={copy.request} className="text-sm">
+    <div ref={steps} className="space-y-2" onClickCapture={() => { used.current = true; }}>
     <ol>
       <Mark done={!!price} label={copy.price}>
         {price ? <>{copy.priceLine(price.baht ? baht(price.baht * 100) : copy.free, price.days)}{names.writer && ` · ${copy.by(names.writer)}`}<span className="block text-foreground">{price.gets}</span></> : copy.notWritten}
@@ -80,12 +92,12 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
       <Mark done={!!quote?.yes} label={copy.yes}>
         {quote?.yes ? person ?? copy.saidYes : quote?.no ? quote.no.reason ? copy.saidNoBecause(quote.no.reason) : copy.saidNo : quote?.ok ? asked ? copy.asked : copy.notAsked : ""}
       </Mark>
-      <Mark done={done || ticket.status === "in_progress"} label={copy.start}>
-        {done || ticket.status === "in_progress" ? copy.started : copy.notStarted}
+      <Mark done={started && !early} label={copy.start}>
+        {early ? copy.startedEarly : started ? copy.started : copy.notStarted}
       </Mark>
     </ol>
     {quote?.without && <p>{copy.goingOn(names.skipper ?? "", quote.without.reason)}</p>}
-    {!done && open === "price" && <PriceForm ticket={ticket} price={price} owner={owner} onClose={() => setOpen(null)} />}
+    {!done && open === "price" && <PriceForm ticket={ticket} price={price} owner={owner} asksAtOnce={asksAtOnce} onClose={() => setOpen(null)} />}
     {!done && (open === "change" || open === "goOn" || open === "close") && <form className="space-y-2" onSubmit={sendLine}>
       <Field label={lineLabel}><Input autoFocus value={line} maxLength={open === "close" ? CLOSING_LIMIT : PRICE_LIMITS.line} onChange={event => setLine(event.target.value)} /></Field>
       <div className="flex flex-wrap justify-end gap-2">
@@ -96,7 +108,7 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
     {!done && !open && <div className="flex flex-wrap items-center gap-2">
       {!price && <Button type="button" size="sm" onClick={() => show("price")}>{copy.write}</Button>}
       {owner && price && !quote?.ok && !quote?.without && <>
-        <Button type="button" size="sm" busy={busy} onClick={() => void step(copy.okDone, () => actions.ok(target))}>{copy.ok}</Button>
+        <Button type="button" size="sm" busy={busy} onClick={() => void step(copy.okDone, () => actions.ok(target))}>{asksAtOnce ? copy.okAsk : copy.ok}</Button>
         {!quote?.change && <Button type="button" size="sm" variant="outline" onClick={() => show("change")}>{copy.change}</Button>}
       </>}
       {quote?.ok && !quote.yes && !quote.no && !quote.without && !asked && (person
@@ -108,10 +120,11 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
       {owner && needs && <Button type="button" size="sm" variant="text" onClick={() => show("goOn")}>{copy.goOn}</Button>}
     </div>}
     {(error || failed) && <p role="alert" className="text-destructive">{error || failed}</p>}
+    </div>
   </Section>;
 }
 
-function PriceForm({ ticket, price, owner, onClose }: { ticket: Ticket; price: NonNullable<QuoteView["quote"]>["price"]; owner: boolean; onClose: () => void }) {
+function PriceForm({ ticket, price, owner, asksAtOnce, onClose }: { ticket: Ticket; price: NonNullable<QuoteView["quote"]>["price"]; owner: boolean; asksAtOnce: boolean; onClose: () => void }) {
   const { t } = useI18n();
   const copy = useCopy(quoteStaffCopy);
   const { write } = useQuoteActions();
@@ -119,15 +132,17 @@ function PriceForm({ ticket, price, owner, onClose }: { ticket: Ticket; price: N
   const [amount, setAmount] = useState(price ? String(price.baht) : "");
   const [days, setDays] = useState(price ? String(price.days) : "");
   const [gets, setGets] = useState(price?.gets ?? "");
-  const whole = (value: string) => /^\d+$/.test(value.trim()) ? Number(value) : undefined;
-  const bahtValue = whole(amount), dayValue = whole(days);
-  const ready = bahtValue !== undefined && bahtValue <= PRICE_LIMITS.baht && !!dayValue && dayValue <= PRICE_LIMITS.days && !!gets.trim();
+  const bahtValue = wholeNumber(amount), dayValue = wholeNumber(days);
+  // Why Save is off, one thing at a time.
+  const missing = bahtValue === undefined || bahtValue > PRICE_LIMITS.baht ? copy.needBaht
+    : !dayValue || dayValue > PRICE_LIMITS.days ? copy.needDays : !gets.trim() ? copy.needGets : "";
+  const why = useId();
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if (!ready) return;
+    if (missing) return;
     // An Owner who writes it has said OK with it.
-    if (await step(copy.saved, () => write({ id: ticket._id, expectedVersion: ticket.version, baht: bahtValue, days: dayValue, gets: gets.trim(), ...(owner && { ok: true }) }))) onClose();
+    if (await step(copy.saved, () => write({ id: ticket._id, expectedVersion: ticket.version, baht: bahtValue!, days: dayValue!, gets: gets.trim(), ...(owner && { ok: true }) }))) onClose();
   }
 
   return <form className="space-y-2" aria-label={copy.price} onSubmit={save}>
@@ -137,9 +152,10 @@ function PriceForm({ ticket, price, owner, onClose }: { ticket: Ticket; price: N
     </div>
     <Field label={copy.gets}><Input value={gets} maxLength={PRICE_LIMITS.line} onChange={event => setGets(event.target.value)} /></Field>
     {error && <p role="alert" className="text-destructive">{error}</p>}
+    {missing && <p id={why} className="text-muted-foreground">{missing}</p>}
     <div className="flex flex-wrap justify-end gap-2">
       <Button type="button" variant="ghost" onClick={onClose}>{t("cancel")}</Button>
-      <Button busy={busy} disabled={!ready}>{owner ? copy.saveAndAsk : copy.save}</Button>
+      <Button busy={busy} disabled={!!missing} aria-describedby={missing ? why : undefined}>{owner && asksAtOnce ? copy.saveAndAsk : copy.save}</Button>
     </div>
   </form>;
 }

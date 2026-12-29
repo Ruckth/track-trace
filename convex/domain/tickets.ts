@@ -18,7 +18,7 @@ import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
-import { startNeeds, waitsForOwner } from "../../shared/request";
+import { startNeeds, waitsForOwner, declined } from "../../shared/request";
 
 export type MediaItem = Doc<"tickets">["media"][number];
 
@@ -238,7 +238,7 @@ export async function applyTicketChange(
   if (plan.after.status === "done" && plan.before.status !== "done" && input.action === "status_changed") Object.assign(turnPatch, { doneAt: plan.updatedAt });
   if (again) Object.assign(turnPatch, { cameBack: Math.max(0, (input.doc.cameBack ?? 0) + again) || undefined });
   // Declined by the customer: closing it claims no fix.
-  const declined = input.doc.kind === "request" && !!input.doc.quote?.no;
+  const saidNo = declined(input.doc);
   const next = { ...input.doc, ...input.changes };
   const waits = next.lifecycle === "active" && plan.after.status !== "done" && waitsForOwner(next);
   if (waits || input.doc.okWaits !== undefined) Object.assign(turnPatch, { okWaits: waits ? next.quote!.price!.at : undefined });
@@ -278,7 +278,7 @@ export async function applyTicketChange(
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
-  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true || declined && plan.after.status === "done", closed: input.closing !== undefined || input.versionId !== undefined });
+  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true || saidNo && plan.after.status === "done", closed: input.closing !== undefined || input.versionId !== undefined });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) await restQuiet(ctx, input.doc._id);
   if (plan.before.plannedFor !== plan.after.plannedFor) await linePlannedChanged(ctx, input.doc._id);
   return { eventId, version: plan.version };

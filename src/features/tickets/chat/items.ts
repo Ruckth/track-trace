@@ -72,7 +72,7 @@ export function chatDays(entries: Entry[], progress: ChatLine[], { mine, newFrom
     group = item;
   }
   linesUntil(Infinity);
-  // What has no time of its own, such as "You said it is fixed", is the end of the story.
+  // What has no time of its own, such as "Confirmed as fixed", is the end of the story.
   for (const line of progress.slice(lines)) add(days.at(-1)?.start ?? Date.now(), { kind: "progress", id: line.id, line });
   return days;
 }

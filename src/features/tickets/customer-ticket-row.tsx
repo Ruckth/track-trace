@@ -16,6 +16,10 @@ import { customerTicketState, expectsPlainAnswer } from "../../../shared/ticket-
 import { firstLine, secondLine, type Turn, type UnreadReason } from "./customer-queue";
 import type { Unsent } from "./saved-replies";
 
+/** A Request closed after the customer's no was not fixed. */
+export const customerStateKey = (state: ReturnType<typeof customerTicketState>, declined?: boolean) =>
+  state === "fixed" && declined ? "customerStateNotGoing" as const : customerStateKeys[state];
+
 /** The mark that goes with each state in words, so colour and text never disagree. */
 export function customerStateMark(state: ReturnType<typeof customerTicketState>, status: TicketSummary["status"]) {
   return state === "your_turn" ? "waiting" as const : state === "fixed" ? "done" as const
@@ -55,14 +59,14 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const id = useId();
   const photos = (count: number) => count === 1 ? t("onePhoto") : t("manyPhotos", { count });
   const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-  const state = customerTicketState(item), status = t(customerStateKeys[state]);
+  const state = customerTicketState(item), status = t(customerStateKey(state, item.declined));
   const { ask, others = 0, kind } = turn ?? {};
   const title = firstLine(item, turn), asked = title !== item.title;
   const line = secondLine(item, turn);
-  // Somebody else of the same customer wrote it.
+  // Somebody else wrote it. Without a name when it is none of their customer now, or it was in LINE.
   const colleague = item.latestReply ? item.latestReply.by : item.sentBy;
   const said = line?.kind === "said" ? t("feedLatestReply", {
-    name: line.by === "team" ? t("threadTeam") : colleague ?? t("threadYou"),
+    name: line.by === "team" ? t("threadTeam") : colleague === undefined ? t("threadYou") : colleague || t("threadOther"),
     reply: (line.fromAnswers ? localizeAnswerSummary(line.text, answerWords(copy)) : line.text) || (line.photos ? photos(line.photos) : t(line.hasLink ? "feedLinkReply" : "feedAttachmentReply")),
   }) : undefined;
   const reply = item.latestReply;

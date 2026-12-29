@@ -7,8 +7,8 @@ import { useLineCopy } from "./line-copy";
 
 /** The chat as staff saw it. One that left and joined again since is not it. */
 export const chatTarget = (chat: LineChat) => ({ chatId: chat._id, joinedAt: chat.joinedAt });
-/** Whose chat it is, as it is saved. A person who has no customer yet is named alone. */
-export const chatCustomer = ({ businessId, ownerCustomerId }: LineChat) => businessId ? { customer: { businessId, personId: ownerCustomerId } } : { ownerCustomerId };
+/** Whose chat it is, as it is saved. A person who has no customer yet is named alone, and one who has moved to another customer no more. */
+export const chatCustomer = ({ businessId, ownerCustomerId, personMoved }: LineChat) => businessId ? { customer: { businessId, ...(personMoved ? {} : { personId: ownerCustomerId }) } } : { ownerCustomerId };
 /** Everything else saved with a chat, for a change to only some of it. */
 export const chatSettings = ({ displayNameOverride, notify, allowCreate }: LineChat) => ({ displayNameOverride, notify, allowCreate });
 

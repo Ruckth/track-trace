@@ -14,7 +14,8 @@ Staff choose the **customer** of a chat (`lineChats.businessId`) and, if wanted,
 
 - The chat hears of a Ticket that came from it, while the Ticket belongs to the chat’s customer and is not Restricted, whoever of its people the Ticket is from. A Restricted Ticket is never mentioned, also not in the chat of its own person.
 - Whatever is written or tapped in the chat goes under the chosen person: everybody in the group stands for them. Without one the chat still hears the news, and what is written there goes to staff.
-- When that person is moved to another customer, disabled or removed from the Project, the bot stops acting there until staff choose somebody. When the Owner moves somebody and brings what is theirs, their chats go along.
+- When that person is moved to another customer, disabled or removed from the Project, the bot stops acting there until staff choose somebody. When the Owner moves somebody and brings what is theirs, their chats go along. Otherwise the chat stays with the customer they left; its form then says that they are with another customer now, and saving it unchanged leaves them out.
+- A suggestion or a held reply can be older than the last change of a Ticket’s customer. Both ask `chatMaySee` again when staff approve and when the reply goes out.
 - A chat and a Ticket from before customers had several people are matched by the person, as they were.
 
 ## What a chat is called
@@ -38,6 +39,7 @@ With `LINE_TALK_ENABLED=true` the bot tells an approved chat what happens to the
 | A staff reply | The words. Files and pages are links into the app, which asks for a sign-in |
 | A question with one choice | The question with a button for each answer and “Not sure” |
 | Any other question set | Its title and a link into the app |
+| A question that names an amount | “We asked a question” and **Answer**, which opens it in the app. None of its words and no button that answers it: only the [Ticket’s own person](identity.md#who-may-read-a-ticket) decides about money, and nobody can tell who taps |
 | A page with a price is shared, or asks its questions | [Only that there is a price](#pictures-guides-and-prices), and **Open** |
 | The Ticket is resolved | “We fixed this. Does it work now?” with two buttons, or “Fixed” when nobody is asked. With the [lines about the fix](#what-we-fixed), these stand above the question |
 | Staff take back [what was agreed](#what-was-agreed) | One line: what was agreed on that day was taken back. It waits like a status, so Undo sends nothing |

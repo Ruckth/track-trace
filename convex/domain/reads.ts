@@ -7,12 +7,13 @@ import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
+import { openAsksFor } from "./ask_price";
 import { customerReader, replyReader } from "./businesses";
 import { parseSearch } from "../../shared/search-pieces";
 import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
-import { type StartNeed, startNeeds, type TicketKind } from "../../shared/request";
+import { type StartNeed, startNeeds, type TicketKind, declinedClose } from "../../shared/request";
 import { ticketKind } from "../quote_schema";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
@@ -87,11 +88,11 @@ function summaryReader(ctx: QueryCtx & Reader) {
   const sameOf = readOnce((id: Id<"sharedProblems">) => sameMark(ctx, id));
   return async (row: Doc<"tickets">) => {
     const [tags, steps, linked, cover, customer, reply, same] = await Promise.all([
-      tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row.latestReply),
+      tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row),
       // Only staff ever learn that Tickets share a problem.
       role === "staff" && row.sharedId ? sameOf(row.sharedId) : null,
     ]);
-    return { ...ticketSummary({ ...row, latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer,
+    return { ...ticketSummary({ ...row, openAsks: openAsksFor(ctx.actor, row), latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer,
       ...(same && same.tickets > 1 ? { same: { id: same.id, ...(same.customers ? { customers: same.customers } : {}), tickets: same.tickets } } : {}) };
   };
 }
@@ -117,6 +118,8 @@ export function ticketSummary(row: Omit<Doc<"tickets">, "latestReply"> & Reply, 
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
     ...kindFields(row, role),
+    // Closed after the customer's no, so no screen calls it fixed.
+    ...(declinedClose(row) ? { declined: true as const } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),
     ...(role === "staff" && steps ? { steps } : {}),
@@ -141,8 +144,10 @@ export async function ticketDetail(ctx: Pick<QueryCtx, "db"> & Reader, row: Doc<
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(row.agreed ? { agreed: true as const } : {}),
     ...kindFields(row, role),
-    ...await replyReader(ctx)(row.latestReply),
-    ...(row.openAsks ? { openAsks: row.openAsks } : {}),
+    // Closed after the customer's no, so no screen calls it fixed.
+    ...(declinedClose(row) ? { declined: true as const } : {}),
+    ...await replyReader(ctx)(row),
+    ...(row.openAsks ? { openAsks: openAsksFor(ctx.actor, row) } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.filesMissed ? { filesMissed: row.filesMissed } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),

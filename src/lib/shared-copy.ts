@@ -225,7 +225,7 @@ const en = {
   feedLatestReply: "{{name}} · {{reply}}", feedAttachmentReply: "Shared an attachment", feedLinkReply: "Shared a link",
   threadWriteUpdate: "Write an update",
   draftLocked: "This Ticket is being sent, so notes can't be added right now.",
-  threadYou: "You", threadTeam: "Track Trace team", threadCustomer: "Customer",
+  threadYou: "You", threadOther: "Someone else", threadTeam: "Track Trace team", threadCustomer: "Customer",
   threadReply: "Reply", threadReplyTo: "Reply to {{name}} · {{date}}",
   threadAnswerQuestion: "Answer question",
   threadQuoting: "Replying to {{quote}}", threadRemoveQuote: "Remove reply context",
@@ -576,6 +576,8 @@ const en = {
   customerStateWorking: "We're on it",
   customerStateYourTurn: "Your turn",
   customerStateFixed: "Fixed",
+  customerStateNotGoing: "Not going ahead",
+  customerStateClosed: "Closed",
   customerNothingOpen: "Nothing open",
 } as const;
 
@@ -805,7 +807,7 @@ const th: Record<keyof typeof en, string> = {
   feedLatestReply: "{{name}} · {{reply}}", feedAttachmentReply: "แชร์ไฟล์แนบ", feedLinkReply: "แชร์ลิงก์",
   threadWriteUpdate: "เขียนข้อความอัปเดต",
   draftLocked: "กำลังส่ง Ticket นี้ จึงเพิ่มหมายเหตุไม่ได้ในตอนนี้",
-  threadYou: "คุณ", threadTeam: "ทีม Track Trace", threadCustomer: "ลูกค้า",
+  threadYou: "คุณ", threadOther: "คนอื่น", threadTeam: "ทีม Track Trace", threadCustomer: "ลูกค้า",
   threadReply: "ตอบกลับ", threadReplyTo: "ตอบกลับ {{name}} · {{date}}",
   threadAnswerQuestion: "ตอบคำถาม",
   threadQuoting: "ตอบกลับ {{quote}}", threadRemoveQuote: "นำข้อความอ้างอิงออก",
@@ -1152,6 +1154,8 @@ const th: Record<keyof typeof en, string> = {
   customerStateWorking: "ทีมกำลังดูแล",
   customerStateYourTurn: "รอคุณตอบ",
   customerStateFixed: "แก้ไขแล้ว",
+  customerStateNotGoing: "ไม่ได้ทำต่อ",
+  customerStateClosed: "ปิดแล้ว",
   customerNothingOpen: "ไม่มีเรื่องค้างอยู่",
 };
 
