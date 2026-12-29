@@ -3,7 +3,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
 export const useNotes = (ticketId: Id<"tickets">) => useQuery(api.ticket_notes.list, { ticketId });
-export type Note = NonNullable<ReturnType<typeof useNotes>>[number];
+export type Note = NonNullable<ReturnType<typeof useNotes>>["notes"][number];
 
 export const useNotePeople = () => useQuery(api.ticket_notes.people, {});
 export type NotePerson = NonNullable<ReturnType<typeof useNotePeople>>[number];

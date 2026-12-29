@@ -12,7 +12,7 @@ export const add = staffMutation({
   handler: (ctx, { ticketId, body, requestId }) => addNote(ctx, ticketId, body, requestId),
 });
 export const edit = staffMutation({ name: "ticket_notes:edit", args: { noteId, body: v.string() }, handler: (ctx, args) => editNote(ctx, args.noteId, args.body) });
-export const undoEdit = staffMutation({ name: "ticket_notes:undoEdit", args: { noteId }, handler: (ctx, args) => undoNoteEdit(ctx, args.noteId) });
+export const undoEdit = staffMutation({ name: "ticket_notes:undoEdit", args: { noteId, editedAt: v.number() }, handler: (ctx, args) => undoNoteEdit(ctx, args.noteId, args.editedAt) });
 export const remove = staffMutation({ name: "ticket_notes:remove", args: { noteId }, handler: (ctx, args) => removeNote(ctx, args.noteId) });
 export const restore = staffMutation({ name: "ticket_notes:restore", args: { noteId }, handler: (ctx, args) => restoreNote(ctx, args.noteId) });
 export const erase = internalJobMutation({

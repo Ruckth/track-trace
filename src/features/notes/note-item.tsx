@@ -7,6 +7,7 @@ import { MessageText } from "@/features/tickets/chat/message-text";
 import { clockLabel } from "@/lib/activity-time";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
+import { errorCode } from "../../../shared/errors";
 import { findMentions, MAX_NOTE_LENGTH } from "../../../shared/ticket-notes";
 import { useNoteActions, type Note, type NotePerson } from "./adapters/notes";
 import { useNoteCopy } from "./note-copy";
@@ -31,7 +32,7 @@ export function NoteItem({ note, people, writable }: { note: Note; people: NoteP
   const [editing, setEditing] = useState<string>();
   const [busy, setBusy] = useState(false);
   const noteId = note.id;
-  const failed = (error: unknown) => toast.error(localizeError(error, t));
+  const failed = (error: unknown) => toast.error(errorCode(error) === "NOTE_CHANGED" ? copy.notUndone : localizeError(error, t));
   const undoable = (message: string, undo: () => Promise<unknown>) =>
     toast.success(message, { duration: UNDO_MS, action: { label: copy.undo, onClick: () => void undo().catch(failed) } });
   const by = [note.by, note.key && `${ticketHistoryCopy[language].key} ${note.key}`].filter(Boolean).join(" · ");
@@ -41,7 +42,7 @@ export function NoteItem({ note, people, writable }: { note: Note; people: NoteP
     if (!body || body.length > MAX_NOTE_LENGTH || busy) return;
     setBusy(true);
     await actions.edit({ noteId, body }).then(changed => {
-      if (changed) undoable(copy.changed, () => actions.undoEdit({ noteId }));
+      if (changed) undoable(copy.changed, () => actions.undoEdit({ noteId, editedAt: changed }));
       setEditing(undefined);
     }, failed);
     setBusy(false);

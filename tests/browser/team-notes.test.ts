@@ -6,6 +6,7 @@ import path from "node:path";
 import { after } from "node:test";
 import type { Page } from "playwright";
 import { api } from "../../convex/_generated/api";
+import { staffCopy } from "../../src/lib/staff-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
 import { baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test, type Language } from "./harness";
@@ -129,3 +130,74 @@ test("a Ticket without a customer takes notes and has no reply", async () => {
 
 test("a team note on a computer is written apart from the reply, names somebody and opens from their alert", () => flow("en", {}));
 test("a team note on a phone in Thai", () => flow("th", phone));
+
+async function newTicket(title: string) {
+  return (await convex.mutation(api.tickets.createTextTicket, { token: seed.sessions[1], projectKey: "POS", title, description: "It stops", requestId: crypto.randomUUID() })).ticket._id;
+}
+
+test("a reply on its way keeps its box, so it can still be stopped or tried again", async () => {
+  const id = await newTicket("Scanner at Baan Suan Clinic");
+  const staff = await open(await browsers.get(), "staff", "en", undefined, phone);
+  const { page } = staff;
+  await page.goto(`${baseURL}/staff?project=POS&ticket=${id}`, loaded);
+  const chat = page.locator("[data-chat]");
+  const note = chat.getByRole("group").getByRole("button", { name: words.en.note, exact: true });
+  const reply = chat.locator("textarea");
+  await reply.fill("Please restart it", { timeout: 30_000 });
+  await chat.getByRole("button", { name: copy("en", "sendReply") }).click();
+  const stop = chat.getByRole("button", { name: staffCopy.en.dontSend, exact: true });
+  await stop.waitFor();
+  assert.equal(await note.isDisabled(), true);
+  await chat.getByRole("button", { name: staffCopy.en.sendNow }).waitFor();
+  await shot(page, "note-while-reply-held");
+  await stop.click();
+  assert.equal(await note.isDisabled(), false);
+  assert.equal(await reply.inputValue(), "Please restart it");
+
+  // Sent and not answered before a reload: it waits to be tried again.
+  await page.evaluate(ticket => {
+    const name = Object.keys(sessionStorage).find(key => key.startsWith("track-ease.replies.") && key.endsWith(`.${ticket}`) && !key.includes(".note."))!;
+    sessionStorage.setItem(name, JSON.stringify({ ...JSON.parse(sessionStorage.getItem(name)!), requestId: crypto.randomUUID() }));
+  }, id);
+  await page.reload(loaded);
+  await chat.getByRole("button", { name: copy("en", "discardDraft") }).waitFor({ timeout: 30_000 });
+  assert.equal(await note.isDisabled(), true);
+  await staff.context.close();
+});
+
+test("a note saved while its box is left or the page reloaded is saved once", async () => {
+  const id = await newTicket("Till at Rim Nam Dental");
+  const staff = await open(await browsers.get(), "staff", "en", undefined, phone);
+  const { page } = staff;
+  // Holds back what the server answers, so the save stays on its way.
+  let deaf = false;
+  await page.routeWebSocket(/\/sync$/, socket => {
+    const server = socket.connectToServer();
+    server.onMessage(message => { if (!deaf) socket.send(message); });
+  });
+  await page.goto(`${baseURL}/staff?project=POS&ticket=${id}`, loaded);
+  const chat = page.locator("[data-chat]");
+  const tab = (name: string) => chat.getByRole("group").getByRole("button", { name, exact: true });
+  const box = chat.getByRole("textbox", { name: words.en.note });
+  const save = chat.getByRole("button", { name: words.en.save });
+  await tab(words.en.note).click({ timeout: 30_000 });
+  await box.fill("Ordered a new roll @Local Staff");
+  const saved = () => convex.query(api.ticket_notes.list, { token: seed.sessions[0], ticketId: id }).then(found => found.notes.length);
+  deaf = true;
+  await save.click();
+  while (await saved() === 0) await page.waitForTimeout(100);
+  await tab(words.en.reply).click();
+  await tab(words.en.note).click();
+  assert.equal(await box.isDisabled(), true);
+  assert.equal(await save.isDisabled(), true);
+
+  deaf = false;
+  await page.reload(loaded);
+  await tab(words.en.note).click({ timeout: 30_000 });
+  assert.equal(await box.inputValue(), "Ordered a new roll @Local Staff");
+  await save.click();
+  await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>("[data-chat] textarea")!.value);
+  assert.equal(await saved(), 1);
+  assert.equal(await page.evaluate(() => Object.keys(sessionStorage).some(key => key.includes(".note."))), false);
+  await staff.context.close();
+});

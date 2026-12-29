@@ -12,8 +12,10 @@ import { keyNameReader } from "./key_audit";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
 import { notifyMention } from "./staff_inbox";
 
-/** How many of a Ticket's notes are read, newest first. */
+/** How many of a Ticket's notes are shown, newest first. */
 const MAX_NOTES = 200;
+/** Read past the limit, for notes deleted a moment ago and not yet erased. */
+const DELETED_MARGIN = 5;
 const DIRECTORY_LIMIT = 200;
 /** How long Undo can bring a deleted note back before its words are erased. */
 export const NOTE_UNDO_MS = 10 * 60_000;
@@ -34,23 +36,27 @@ function words(value: string) {
   return body;
 }
 
-/** The notes of a Ticket, oldest first. The caller has checked that the reader is staff. */
+/** The newest notes of a Ticket, oldest first, and whether there are older ones. The caller has checked that the reader is staff. */
 export async function teamNotes(ctx: QueryCtx | MutationCtx, ticketId: Id<"tickets">, limit = MAX_NOTES) {
-  const rows = await ctx.db.query("ticketNotes").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(MAX_NOTES);
+  const rows = await ctx.db.query("ticketNotes").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(limit + DELETED_MARGIN + 1);
+  const live = rows.filter(row => row.deletedAt === undefined);
+  const older = live.length > limit || rows.length > limit + DELETED_MARGIN;
   const staffById = routingStaffReader(ctx);
   const keyName = keyNameReader(ctx);
-  return await Promise.all(rows.filter(row => row.deletedAt === undefined).slice(0, limit).reverse().map(async row => ({
+  const notes = await Promise.all(live.slice(0, limit).reverse().map(async row => ({
     id: row._id, at: row._creationTime, body: row.body, staffId: row.staffId,
     by: (await staffById(row.staffId))?.name ?? "",
     key: row.sessionId && await keyName(row.sessionId),
     ...(row.editedAt === undefined ? {} : { editedAt: row.editedAt }),
   })));
+  return { notes, older };
 }
 
 export async function listNotes(ctx: QueryCtx & Session, ticketId: Id<"tickets">) {
   const me = await requireRoutingStaff(ctx, ctx.session);
   await noteTicket(ctx, ticketId);
-  return (await teamNotes(ctx, ticketId)).map(({ staffId, ...note }) => ({ ...note, mine: staffId === me.staffId }));
+  const { notes, older } = await teamNotes(ctx, ticketId);
+  return { notes: notes.map(({ staffId, ...note }) => ({ ...note, mine: staffId === me.staffId })), older };
 }
 
 /** Everybody who can be named: staff use every active Project. */
@@ -95,17 +101,20 @@ export async function editNote(ctx: MutationCtx & Session, noteId: Id<"ticketNot
   const { note, ticket } = await ownNote(ctx, noteId);
   const body = words(value);
   if (note.deletedAt !== undefined) throw new Error("NOTE_UNAVAILABLE");
-  if (body === note.body) return false;
+  if (body === note.body) return null;
+  // Also the name of this edit, which its Undo gives back.
+  const editedAt = Math.max(Date.now(), (note.editedAt ?? 0) + 1);
   await ctx.db.patch(noteId, {
-    body, editedAt: Date.now(), before: { body: note.body, editedAt: note.editedAt },
+    body, editedAt, before: { body: note.body, editedAt: note.editedAt },
     ...await mention(ctx, ticket, noteId, body, note.staffId, note.alerted),
   });
-  return true;
+  return editedAt;
 }
 
-export async function undoNoteEdit(ctx: MutationCtx & Session, noteId: Id<"ticketNotes">) {
+/** Takes back one edit, only while it is the last thing that happened to the words. */
+export async function undoNoteEdit(ctx: MutationCtx & Session, noteId: Id<"ticketNotes">, edit: number) {
   const { note, ticket } = await ownNote(ctx, noteId);
-  if (note.deletedAt !== undefined || !note.before) return;
+  if (note.deletedAt !== undefined || !note.before || note.editedAt !== edit) throw new Error("NOTE_CHANGED");
   const { body, editedAt } = note.before;
   await ctx.db.patch(noteId, { body, editedAt, before: undefined, ...await mention(ctx, ticket, noteId, body, note.staffId, note.alerted) });
 }

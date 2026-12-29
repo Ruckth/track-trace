@@ -17,6 +17,8 @@ const en = {
   changed: "Note changed",
   removed: "Note deleted",
   undo: "Undo",
+  notUndone: "This note was changed again, so nothing was undone.",
+  older: "Older team notes are not shown.",
   tooLong: (length: number) => `${length} of 5,000 letters`,
 };
 
@@ -36,6 +38,8 @@ const th: typeof en = {
   changed: "แก้โน้ตแล้ว",
   removed: "ลบโน้ตแล้ว",
   undo: "เลิกทำ",
+  notUndone: "โน้ตนี้ถูกแก้อีกครั้งแล้ว จึงไม่ได้เลิกทำ",
+  older: "ไม่แสดงโน้ตทีมที่เก่ากว่านี้",
   tooLong: length => `${length} จาก 5,000 ตัวอักษร`,
 };
 

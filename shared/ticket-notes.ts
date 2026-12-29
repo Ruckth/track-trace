@@ -26,3 +26,28 @@ export function findMentions<T extends { name: string }>(text: string, people: r
   }
   return found;
 }
+
+/** A name picked from the list: where its `@` stands, and `@name`. */
+export type PickedName = { at: number; word: string };
+
+/** Picked names after the words changed from `before` to `after`. One that was changed inside is forgotten. */
+export function keepPicked(picked: PickedName[], before: string, after: string) {
+  let same = 0;
+  while (same < before.length && before[same] === after[same]) same++;
+  return picked
+    .map(name => name.at < same ? name : { ...name, at: name.at + after.length - before.length })
+    .filter(name => name.at >= 0 && after.startsWith(name.word, name.at));
+}
+
+/**
+ * The name being written before the cursor, with its `@`, and who it could be. A picked name is finished,
+ * and so is a whole name with a space after it: Enter there is a new line.
+ */
+export function mentionAt<Person extends { name: string }>(text: string, caret: number, people: readonly Person[], picked: readonly PickedName[]) {
+  const typed = /(^|[^a-z0-9_])@([^@\n]{0,30})$/i.exec(text.slice(0, caret));
+  if (!typed) return { at: undefined, matches: [] as Person[] };
+  const at = caret - typed[2].length - 1, query = typed[2].toLowerCase();
+  const finished = picked.some(name => name.at === at && caret >= at + name.word.length)
+    || people.some(person => query === `${person.name.toLowerCase()} `);
+  return { at, matches: finished ? [] : people.filter(person => person.name.toLowerCase().startsWith(query)) };
+}

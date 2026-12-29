@@ -9,7 +9,8 @@ import { NoteItem } from "./note-item";
  * than the oldest message on the page. `target` is the note an alert opened: it is shown whatever its age.
  */
 export function useNoteLines(ticket: Ticket, lines: ChatLine[], { since, target, list }: { since: number; target?: string; list: RefObject<HTMLOListElement | null> }) {
-  const notes = useNotes(ticket._id);
+  const found = useNotes(ticket._id);
+  const notes = found?.notes;
   const people = useNotePeople();
   const shown = notes?.filter(note => note.at >= since || note.id === target) ?? [];
   const there = shown.some(note => note.id === target);
@@ -25,5 +26,5 @@ export function useNoteLines(ticket: Ticket, lines: ChatLine[], { since, target,
   const all: ChatLine[] = [...lines, ...shown.map(note => ({ id: note.id, at: note.at,
     node: <NoteItem key={note.id} note={note} people={people} writable={ticket.lifecycle === "active"} /> }))];
   // What has no time of its own stays at the end.
-  return { lines: all.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)), people };
+  return { lines: all.sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)), people, older: found?.older ?? false };
 }

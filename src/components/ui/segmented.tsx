@@ -14,6 +14,8 @@ type Segment<Value extends string> = {
   /** Shown after the label. Phones show it only in a stacked group. */
   count?: ReactNode;
   lang?: string;
+  /** It cannot be chosen right now. */
+  disabled?: boolean;
 };
 
 /**
@@ -55,11 +57,11 @@ export function Segmented<Value extends string>({ label, value, onChange, option
   }
   return <div role="group" aria-label={label} onKeyDown={onKeyDown} {...props}
     className={cn("max-w-full", fill ? "flex" : "inline-flex", className)}>
-    {options.map(({ value: option, label: text, short, name, hint, icon, count, lang }) => {
+    {options.map(({ value: option, label: text, short, name, hint, icon, count, lang, disabled }) => {
       const active = option === value;
-      const button = <button key={option} type="button" lang={lang} data-value={option} aria-label={name} aria-pressed={active} aria-controls={controls}
+      const button = <button key={option} type="button" lang={lang} data-value={option} aria-label={name} aria-pressed={active} aria-controls={controls} disabled={disabled}
         tabIndex={followFocus && !active ? -1 : undefined} onClick={() => onChange(option)}
-        className={cn("inline-flex min-h-control-sm min-w-control-sm items-center justify-center gap-1.5 rounded-md px-1.5 py-0.5 text-control font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0",
+        className={cn("inline-flex min-h-control-sm min-w-control-sm items-center justify-center gap-1.5 rounded-md px-1.5 py-0.5 text-control font-medium leading-tight transition-colors disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2.5 [&_svg]:size-4 [&_svg]:shrink-0",
           fill && "min-w-0 flex-[1_1_0] sm:flex-auto", stacked && "max-md:flex-col max-md:gap-0.5 max-md:px-0.5 max-md:text-xs max-md:leading-tight",
           active ? "chosen-line font-semibold text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground")}>
         {icon}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { Button } from "@/components/ui/button";
 import { Loading } from "@/components/ui/loading";
@@ -44,12 +44,17 @@ function NotesOnly({ ticket, note }: Props) {
   const list = useRef<HTMLOListElement>(null);
   const notes = useNoteLines(ticket, [], { since: 0, target: note, list });
   return <section aria-label={copy.note} className="min-w-0 border-t pt-1">
+    {notes.older && <OlderNotes />}
     <ChatList listRef={list} className="pb-2" days={chatDays([], notes.lines, { mine: "staff" })} mine="staff" onOpenMedia={noFiles} onOpenEvidence={noFiles} urlOf={noFiles} />
     <NoteBox ticketId={ticket._id} people={notes.people} />
     <Suspense><LineReads ticketId={ticket._id} /></Suspense>
   </section>;
 }
 const noFiles = () => undefined;
+
+function OlderNotes() {
+  return <p className="pt-2 text-xs text-muted-foreground">{useNoteCopy().older}</p>;
+}
 
 function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, evidenceRequest, focusReply: replyWanted, onReplyFocused, note }: Props) {
   const { t } = useI18n();
@@ -62,6 +67,10 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
   // Reply is chosen whenever a Ticket is opened. Each box keeps its own words.
   const [mode, setMode] = useState<"reply" | "note">("reply");
   const copy = useNoteCopy();
+  // A reply on its way keeps its box, so that it can still be stopped, followed or tried again.
+  const going = useSyncExternalStore(draft.subscribe, draft.isSending);
+  const unfinished = going || Boolean(thread.state.retryLocked);
+  const shownMode = unfinished ? "reply" : mode;
   const notes = useNoteLines(ticket, thread.lines ?? [], { since: thread.complete ? 0 : messages.results.at(-1)?._creationTime ?? 0, target: note, list });
   const days = chatDays(thread.entries, notes.lines, { mine: "staff" });
   // Where a name stands, newest first, so each person in LINE is asked about once.
@@ -86,14 +95,15 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
       {(messages.status === "CanLoadMore" || messages.status === "LoadingMore") &&
         <Button type="button" size="sm" variant="ghost" busy={messages.status === "LoadingMore"}
           onClick={() => messages.loadMore(10)}>{t("loadOlderMessages")}</Button>}
+      {notes.older && <OlderNotes />}
       <ChatList listRef={list} className="pb-2" days={days} mine="staff" justSent={thread.justSent}
         onReply={canQuote ? message => { flushSync(() => setMode("reply")); thread.quote(message); } : undefined} canJump={messageId => visibleIds.has(messageId)}
         onJump={messageId => list.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(messageId)}"]`)?.focus()}
         onOpenMedia={onOpenMedia} onOpenPage={onOpenPage} onOpenEvidence={onOpenEvidence} urlOf={key => ticket.media.find(file => file.key === key)?.url}
         besideName={({ _id, linePerson, lineName }) => linePerson && offersTeam.has(_id) && <OurTeam person={linePerson} name={lineName ?? ""} />} />
-      <Segmented label={copy.group} value={mode} onChange={setMode} className={days.length ? "w-full border-t pt-1" : undefined}
-        options={[{ value: "reply", label: copy.reply }, { value: "note", label: copy.note }]} />
-      {mode === "note" ? <NoteBox ticketId={ticket._id} people={notes.people} />
+      <Segmented label={copy.group} value={shownMode} onChange={setMode} className={days.length ? "w-full border-t pt-1" : undefined}
+        options={[{ value: "reply", label: copy.reply }, { value: "note", label: copy.note, disabled: unfinished }]} />
+      {shownMode === "note" ? <NoteBox ticketId={ticket._id} people={notes.people} />
         : <TicketReplyForm draft={draft} state={thread.state} ticket={ticket} role="staff" writable={thread.writable} divided={false}
           textarea={textarea} send={thread.send} needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer} />}
       <Suspense><LineReads ticketId={ticket._id} /></Suspense>

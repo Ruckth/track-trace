@@ -3,7 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "rea
 import { Button, IconButton } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
-import { MAX_NOTE_LENGTH } from "../../../shared/ticket-notes";
+import { keepPicked, MAX_NOTE_LENGTH, mentionAt, type PickedName } from "../../../shared/ticket-notes";
 import type { NotePerson } from "./adapters/notes";
 import { useNoteCopy } from "./note-copy";
 
@@ -23,20 +23,24 @@ export function NoteField({ value, onChange, onSubmit, onEscape, people, disable
   const [active, setActive] = useState(0);
   /** Where the list was closed with Escape. Another `@` opens it again. */
   const [dismissed, setDismissed] = useState<number>();
-  const typed = /(^|[^a-z0-9_])@([^@\n]{0,30})$/i.exec(value.slice(0, caret));
-  const at = typed ? caret - typed[2].length - 1 : undefined;
-  const query = typed?.[2].toLowerCase();
-  const matches = query === undefined || at === dismissed ? [] : (people ?? []).filter(person => !person.me && person.name.toLowerCase().startsWith(query)).slice(0, SHOWN);
+  const [picked, setPicked] = useState<PickedName[]>([]);
+  const found = mentionAt(value, caret, (people ?? []).filter(person => !person.me), picked);
+  const { at } = found;
+  const matches = at === dismissed ? [] : found.matches.slice(0, SHOWN);
   const chosen = Math.min(active, matches.length - 1);
 
   function put(start: number, text: string) {
     const next = value.slice(0, start) + text + value.slice(caret);
     onChange(next);
+    setPicked(names => keepPicked(names, value, next));
     const end = start + text.length;
     setCaret(end);
     requestAnimationFrame(() => { box.current?.focus(); box.current?.setSelectionRange(end, end); });
   }
-  const choose = (person: NotePerson) => put(at!, `@${person.name} `);
+  function choose(person: NotePerson) {
+    put(at!, `@${person.name} `);
+    setPicked(names => [...names.filter(name => name.at !== at), { at: at!, word: `@${person.name}` }]);
+  }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.nativeEvent.isComposing) return;
@@ -53,7 +57,7 @@ export function NoteField({ value, onChange, onSubmit, onEscape, people, disable
   return <div className="min-w-0 space-y-1.5 border-s-4 border-tone-amber ps-2">
     <Textarea ref={box} grow aria-label={label} placeholder={copy.placeholder} value={value} disabled={disabled} autoFocus={autoFocus}
       aria-controls={matches.length ? list : undefined} aria-activedescendant={matches.length ? `${list}-${chosen}` : undefined}
-      onChange={event => { onChange(event.target.value); setCaret(event.target.selectionStart); setActive(0); if (at === undefined) setDismissed(undefined); }}
+      onChange={event => { onChange(event.target.value); setPicked(names => keepPicked(names, value, event.target.value)); setCaret(event.target.selectionStart); setActive(0); if (at === undefined) setDismissed(undefined); }}
       onSelect={event => setCaret(event.currentTarget.selectionStart)} onKeyDown={onKeyDown} />
     {matches.length > 0 && <div id={list} role="listbox" aria-label={copy.people} className="flex flex-wrap gap-1">
       {matches.map((person, index) => <Button key={person.staffId} id={`${list}-${index}`} type="button" size="sm" role="option" aria-selected={index === chosen}

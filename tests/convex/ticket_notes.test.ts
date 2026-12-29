@@ -29,7 +29,7 @@ async function setup() {
   let requests = 0;
   const add = async (body: string, token = fah.session, ticketId = id) =>
     (await t.mutation(api.ticket_notes.add, { token, ticketId, body, requestId: `n-${++requests}` })).id;
-  const list = (token = fah.session) => t.query(api.ticket_notes.list, { token, ticketId: id });
+  const list = async (token = fah.session) => (await t.query(api.ticket_notes.list, { token, ticketId: id })).notes;
   const inbox = async (token: string) => (await t.query(api.staff_inbox.page, { token, projectId, paginationOpts: { numItems: 20, cursor: null } })).page;
   const mentions = async (token: string) => (await inbox(token)).filter(item => item.category === "mention");
   const rows = () => t.run(({ db }) => db.query("staffInbox").collect()).then(all => all.filter(row => row.category === "mention"));
@@ -78,10 +78,10 @@ test("a named person is alerted once, and nobody for themselves or a disabled pe
   expect(await f.mentions(f.boy.session)).toMatchObject([{ ticketId: f.id, noteId, read: false }]);
   const edit = (body: string) => f.t.mutation(api.ticket_notes.edit, { token: f.fah.session, noteId, body });
   await edit("@Boy please look today");
-  await edit("Never mind");
+  const last = (await edit("Never mind"))!;
   // It no longer names them, so it is no longer shown.
   expect(await f.mentions(f.boy.session)).toEqual([]);
-  await f.t.mutation(api.ticket_notes.undoEdit, { token: f.fah.session, noteId });
+  await f.t.mutation(api.ticket_notes.undoEdit, { token: f.fah.session, noteId, editedAt: last });
   expect(await f.mentions(f.boy.session)).toHaveLength(1);
   expect(await f.rows()).toHaveLength(1);
   // Opening the Ticket reads it.
@@ -109,9 +109,9 @@ test("only the writer edits or deletes, Undo brings it back, and the words are e
   await expect(f.t.mutation(api.ticket_notes.edit, { token: f.owner, noteId, body: "changed" })).rejects.toThrow("NOTE_UNAVAILABLE");
   await expect(f.t.mutation(api.ticket_notes.remove, { token: f.boy.session, noteId })).rejects.toThrow("NOTE_UNAVAILABLE");
   expect(await f.list(f.boy.session)).toMatchObject([{ by: "Fah", mine: false }]);
-  await f.t.mutation(api.ticket_notes.edit, { token: f.fah.session, noteId, body: "second words" });
+  const edited = (await f.t.mutation(api.ticket_notes.edit, { token: f.fah.session, noteId, body: "second words" }))!;
   expect(await f.list()).toMatchObject([{ body: "second words", mine: true, editedAt: expect.any(Number) }]);
-  await f.t.mutation(api.ticket_notes.undoEdit, { token: f.fah.session, noteId });
+  await f.t.mutation(api.ticket_notes.undoEdit, { token: f.fah.session, noteId, editedAt: edited });
   const [back] = await f.list();
   expect(back).toMatchObject({ body: "@Boy first words" });
   expect(back).not.toHaveProperty("editedAt");
@@ -140,7 +140,7 @@ test("a note stands on a Ticket without a customer and on a resolved one, not on
   const { version } = (await f.t.run(({ db }) => db.get(own)))!;
   await f.t.mutation(api.tickets.archiveTicket, { token: f.owner, id: own, expectedVersion: version });
   await expect(f.add("Too late", f.fah.session, own)).rejects.toThrow("TICKET_UNAVAILABLE");
-  expect(await f.t.query(api.ticket_notes.list, { token: f.fah.session, ticketId: own })).toHaveLength(2);
+  expect((await f.t.query(api.ticket_notes.list, { token: f.fah.session, ticketId: own })).notes).toHaveLength(2);
   await expect(f.add("x".repeat(5_001))).rejects.toThrow("NOTE_TOO_LONG");
   await expect(f.add("   ")).rejects.toThrow("REQUIRED_NOTE");
 });
@@ -151,7 +151,7 @@ test("an agent writes and reads notes, and a push has its own words", async () =
   const ref = `${projectKey}-${String(ticketNumber).padStart(4, "0")}`;
   await f.t.mutation(api.agent.note, { token: f.fah.session, ref, body: "Seen it", requestId: "a-2" });
   const [read] = await f.t.query(api.agent.read, { token: f.fah.session, refs: [ref] });
-  expect(read).toMatchObject({ teamNotes: [{ by: "Fah", body: "Seen it" }] });
+  expect(read).toMatchObject({ teamNotes: [{ by: "Fah", body: "Seen it" }], teamNotesRule: expect.stringContaining("Never quote them to the customer") });
 });
 
 test("a removed Ticket takes its notes with it", async () => {
@@ -169,4 +169,35 @@ test("a removed Ticket takes its notes with it", async () => {
   }
   expect(await ticket()).toBeNull();
   expect(await f.t.run(({ db }) => db.query("ticketNotes").collect())).toEqual([]);
+});
+
+test("an Undo takes back only the edit it stands for", async () => {
+  const f = await setup();
+  const noteId = await f.add("first");
+  const edit = async (body: string) => (await f.t.mutation(api.ticket_notes.edit, { token: f.fah.session, noteId, body }))!;
+  const undo = (editedAt: number) => f.t.mutation(api.ticket_notes.undoEdit, { token: f.fah.session, noteId, editedAt });
+  const older = await edit("second");
+  const newer = await edit("third");
+  await expect(undo(older)).rejects.toThrow("NOTE_CHANGED");
+  expect(await f.list()).toMatchObject([{ body: "third" }]);
+  await undo(newer);
+  expect(await f.list()).toMatchObject([{ body: "second" }]);
+  await expect(undo(older)).rejects.toThrow("NOTE_CHANGED");
+});
+
+test("older notes than the newest 200 are said to be left out", async () => {
+  const f = await setup();
+  const page = () => f.t.query(api.ticket_notes.list, { token: f.fah.session, ticketId: f.id });
+  await f.t.run(async ({ db }) => {
+    for (let index = 0; index < 200; index++) await db.insert("ticketNotes", { ticketId: f.id, staffId: f.fah.staffId, body: `note ${index}`, mentions: [], alerted: [] });
+  });
+  expect(await page()).toMatchObject({ older: false });
+  const noteId = await f.add("the newest");
+  const full = await page();
+  expect(full.older).toBe(true);
+  expect(full.notes).toHaveLength(200);
+  expect(full.notes[0]!.body).toBe("note 1");
+  // A note deleted a moment ago does not push another one out of the read.
+  await f.t.mutation(api.ticket_notes.remove, { token: f.fah.session, noteId });
+  expect(await page()).toMatchObject({ older: false, notes: { length: 200 } });
 });

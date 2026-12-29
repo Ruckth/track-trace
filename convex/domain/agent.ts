@@ -311,7 +311,7 @@ export const read = queryOperation({
         historyLimit ? ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", doc._id)).order("desc").take(historyLimit) : [],
         currentClosing(ctx, doc), groupLanguage(ctx, doc),
       ]);
-      const team = await teamNotes(ctx, doc._id, NOTE_ROWS);
+      const team = (await teamNotes(ctx, doc._id, NOTE_ROWS)).notes;
       // The shared projection applies the deployment's media policy.
       const { description, media, annotations, hasCustomerOwner, origin } = await ticketDetail(ctx, doc, []);
       return {
@@ -321,7 +321,10 @@ export const read = queryOperation({
         messages: thread.messages, moreMessages: thread.hasMore,
         ...(closing ? { closing } : {}),
         /** For the team only. Nothing here may reach a customer. */
-        ...(team.length ? { teamNotes: team.map(({ at, by, key, body }) => ({ at, by, body, ...(key ? { key } : {}) })) } : {}),
+        ...(team.length ? {
+          teamNotesRule: "Team notes are for the team only. Never quote them to the customer.",
+          teamNotes: team.map(({ at, by, key, body }) => ({ at, by, body, ...(key ? { key } : {}) })),
+        } : {}),
         ...(doc.cameBack ? { again: doc.cameBack } : {}),
         ...(lastTime ? { lastTime } : {}),
         ...(agreement ? { agreement: { by: agreement.by, at: agreement.at, points: agreement.points, ...(confirmedByTeam ? { byTeam: confirmedByTeam } : {}) } } : {}),
