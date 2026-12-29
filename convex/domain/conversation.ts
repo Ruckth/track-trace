@@ -15,7 +15,7 @@ import { notifyStaffReply } from "./staff_inbox";
 import { validateFiles } from "../../shared/media-policy";
 import type { PageTitle } from "../../shared/ticket-pages";
 import { messageEvidenceKey, normalizeMessageEvidence } from "../../shared/ticket-evidence";
-import { MAX_REPLY_LENGTH, MAX_REPLY_PARTS } from "../../shared/reply-text";
+import { MAX_REPLY_LENGTH, MAX_REPLY_PARTS, partRequestId } from "../../shared/reply-text";
 import { normalizeTicketReplyUrl } from "../../shared/ticket-reply-link";
 import { normalizeRequestId } from "../ticket_requests";
 import { acceptMedia, attachIntentAssets, requireAttachedMedia, requireOwnedUploadIntent } from "./media";
@@ -268,7 +268,7 @@ export const sendMessage = mutationOperation({
     }
     const mediaKeys = media.map(item => item.key);
     const requestId = normalizeRequestId(args.requestId);
-    const partId = (index: number) => `${requestId}:${index + 2}`;
+    const partId = (index: number) => partRequestId(requestId, index);
 
     const previous = await messageSentBy(ctx, args.id, requestId);
     if (previous) {
@@ -303,10 +303,12 @@ export const sendMessage = mutationOperation({
       if (args.answerRequest === undefined || args.answerRequest !== (request?._id ?? null)
         || (ticket.latestReply?.awaitingCustomer && !request)) throw new Error("VERSION_CONFLICT");
     }
+    let priced = false;
     if (link?.kind === "page") {
       if (!await hasLegacyAccess(ctx)) throw new Error("PAGE_UNAVAILABLE");
       const page = await ctx.db.get(link.pageId);
       if (!page || page.ticketId !== ticket._id || page.audience || page.state !== "published") throw new Error("PAGE_UNAVAILABLE");
+      priced = page.priced === true;
     }
     if (evidence?.kind === "media") {
       if (!ticket.media.some(item => item.key === evidence.mediaKey)) throw new Error("MEDIA_UNAVAILABLE");
@@ -371,6 +373,7 @@ export const sendMessage = mutationOperation({
       ...(requestReply === undefined ? {} : { requestReply }),
       ...(answerVersion === undefined ? {} : { answerVersion }),
       ...(args.answerRequest === undefined ? {} : { answerRequest: args.answerRequest }),
+      ...(expectsAnswer && !answers ? { late: true as const } : {}),
       ...(link ? { link } : {}),
       ...(evidence ? { evidence } : {}),
       ...(intent ? { mediaKeys, uploadIntentId: intent._id } : {}),
@@ -380,8 +383,9 @@ export const sendMessage = mutationOperation({
       ticketId: args.id, role: actor.role, authorSessionId: ctx.session._id, customerId: actor.customerId, staffId: actor.staffId,
       body: text, requestId: partId(index), ...(actor.role === "staff" ? { requestReply: false } : {}),
     }));
-    // Each alert takes the place of the one before, so one stays. LINE needs every part.
-    if (actor.role === "staff") for (const id of ids) await recordCustomerAlert(ctx, doc, { kind: "reply", messageId: id });
+    // Each alert takes the place of the one before, so one stays. LINE needs every part, except of words that go with a
+    // price: the first says that there is one, and the rest is read in the app only.
+    if (actor.role === "staff") for (const id of priced ? ids.slice(0, 1) : ids) await recordCustomerAlert(ctx, doc, { kind: "reply", messageId: id });
     else await notifyStaffReply(ctx, doc, "reply");
     return messageId;
   },

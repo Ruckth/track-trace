@@ -114,8 +114,8 @@ export class Outbox {
   /** Cancel, while its photos upload: `take` puts everything back into the box and says whether it could. */
   takeBack = (requestId: string, take: (entry: Outgoing & { upload: DisposableTicketDraft }) => boolean) => {
     const entry = this.find(requestId), { upload } = entry ?? {};
-    // From here on the message may be saved already.
-    if (!entry || !upload || entry.state === "failed" || upload.getSnapshot().stage === "saving") return;
+    // From here on the message may be saved already. So may one that is tried again because nobody knows whether it arrived.
+    if (!entry || !upload || entry.state === "failed" || entry.sent || upload.getSnapshot().stage === "saving") return;
     if (!take({ ...entry, upload })) return;
     this.set(this.entries.filter(item => item !== entry));
     this.settle(requestId, undefined);

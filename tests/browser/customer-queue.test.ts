@@ -339,7 +339,7 @@ test("customer: on a phone Back returns to the same place in the list, with the 
   const ids = await makeIssues(...Array.from({ length: 12 }, (_, index) => `Long list ${index + 1}`));
   const { page, context, errors } = await openAt(undefined, 390, 844);
   try {
-    // Each group of the list comes by itself. One that comes while the issue is open would move the row.
+    // Each group of the list comes by itself.
     await page.waitForFunction(() => Object.keys(sessionStorage).filter(key => key.startsWith("track-ease.last.tickets.")).length === 3);
     const row = page.locator(`button[data-ticket-id="${ids[4]}"]`);
     await row.evaluate(element => element.scrollIntoView({ block: "center" }));
@@ -348,6 +348,10 @@ test("customer: on a phone Back returns to the same place in the list, with the 
     assert.ok(await page.evaluate(() => scrollY) > 100, "the list is moved");
     await row.click();
     await chatOf(page).locator('[data-slot="bubble"]').first().waitFor();
+    // Meanwhile the team asks about another issue, which then stands above.
+    const asked = await convex.query(api.tickets.getTicket, { token: staff, id: ids[0] });
+    await convex.mutation(api.tickets.updateTicketStatus, { token: staff, id: ids[0], status: "waiting", expectedVersion: asked!.version });
+    await page.locator('[data-home-section="your-turn"]').locator(rowOf(page, ids[0])).waitFor({ state: "attached" });
     await page.goBack();
     await row.and(page.locator(":focus")).waitFor();
     assert.ok(Math.abs(await place() - before) <= 1, `${await place()} and ${before}`);
