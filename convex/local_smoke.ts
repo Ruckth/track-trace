@@ -302,7 +302,7 @@ export const reads = internalJobAction({
     for (const search of [...thaiExamples, "หน้าจอ", "ค้าง", "หน้าจอค้าง", "เมื่อกดปุ่มชำระเงิน", "ชำระเงิน", "เครื่องพิมพ์", "ใบเสร็จ"]) {
       const result = await call.query(token, api.tickets.searchTickets, { projectId: args.projectId, lifecycle: args.lifecycle, search });
       const titles = result.matches.map(row => row.title);
-      const expected = search === "ชำระเงิน" ? [] : [thaiExamples[search === thaiExamples[1] || search === "เครื่องพิมพ์" || search === "ใบเสร็จ" ? 1 : 0]];
+      const expected = [thaiExamples[search === thaiExamples[1] || search === "เครื่องพิมพ์" || search === "ใบเสร็จ" ? 1 : 0]];
       if (JSON.stringify(titles) !== JSON.stringify(expected)) throw new Error(`LOCAL_THAI_SEARCH_FAILED:${search}`);
       thaiMatches.push({ search, titles });
     }
@@ -328,7 +328,7 @@ export const reads = internalJobAction({
       projects.push({ key: project.key, tickets: count });
     }
     const first = await call.query(token, api.tickets.pageTickets, { ...args, projectId: seeded.projects[0].id, status: "new" });
-    return { ok: true, checks: ["relevance order differs from Ticket-number order", "owner and Project search scope", "prefix matches; middle fragment does not", "reference-shaped text falls back to indexed search", "Thai examples accepted with real token boundary matching", "all pages ordered without duplicates", "workflow totals independent of pages"], projects, searchOrder, thaiMatches, firstPageDocuments: first.page.length, firstPageJsonBytes: new TextEncoder().encode(JSON.stringify(first)).byteLength };
+    return { ok: true, checks: ["relevance order differs from Ticket-number order", "owner and Project search scope", "prefix matches; middle fragment does not", "reference-shaped text falls back to indexed search", "Thai words are found in the middle of a sentence", "all pages ordered without duplicates", "workflow totals independent of pages"], projects, searchOrder, thaiMatches, firstPageDocuments: first.page.length, firstPageJsonBytes: new TextEncoder().encode(JSON.stringify(first)).byteLength };
   },
 });
 

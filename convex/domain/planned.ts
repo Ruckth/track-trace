@@ -7,6 +7,7 @@ import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { bangkokDay, isWorkday, nextWorkday, plannable, PLANNED_REASON_LENGTH, workdaysBefore } from "../../shared/planned-day";
 import { requireCurrentVersion } from "../../shared/ticket-state";
+import { WORKING_DAY_MS, workingTime } from "../../shared/working-hours";
 import { actorFields } from "../authz";
 import { chatLink, chatMaySee, lineTalkEnabled, teamHasIt } from "./line_news";
 import { mutationOperation } from "./operation";
@@ -103,6 +104,27 @@ export async function remindDays(ctx: MutationCtx, now: number, cursor: string |
     // One that reaches nobody is not sent: somebody who gets the Ticket later today still hears.
     if (!await notifyStaffNudge(ctx, ticket, day === today ? "due_today" : "due_tomorrow", day)) continue;
     await ctx.db.patch(ticket._id, { nudged: { ...ticket.nudged, [key]: day } });
+  }
+  return page.isDone ? null : page.continueCursor;
+}
+
+const HOUR = 3_600_000;
+/** How long a Ticket may wait for somebody to take it, in working time, before the intake team hears again. */
+const UNTAKEN_AFTER_MS = 2 * HOUR;
+/** Older ones have waited too long for a reminder to be news. */
+const UNTAKEN_WINDOW_MS = 14 * 24 * HOUR;
+
+/** New and nobody's: once to the intake team, and after a working day once to the Owners. Returns where the next page starts. */
+export async function remindUntaken(ctx: MutationCtx, now: number, cursor: string | null) {
+  const page = await ctx.db.query("tickets").withIndex("by_untaken", q => q.eq("lifecycle", "active").eq("status", "new").eq("assigneeStaffId", undefined)
+    .gt("createdAt", now - UNTAKEN_WINDOW_MS).lte("createdAt", now - UNTAKEN_AFTER_MS)).paginate({ cursor, numItems: REMINDER_PAGE });
+  for (const ticket of page.page) {
+    const waited = workingTime(ticket.createdAt, now);
+    let { nudged } = ticket;
+    // One that reaches nobody is not marked: whoever joins the intake team still hears.
+    if (waited >= UNTAKEN_AFTER_MS && !nudged?.untaken && await notifyStaffNudge(ctx, ticket, "untaken")) nudged = { ...nudged, untaken: now };
+    if (waited >= WORKING_DAY_MS && !nudged?.untakenOwners && await notifyStaffNudge(ctx, ticket, "untaken_owner")) nudged = { ...nudged, untakenOwners: now };
+    if (nudged !== ticket.nudged) await ctx.db.patch(ticket._id, { nudged });
   }
   return page.isDone ? null : page.continueCursor;
 }

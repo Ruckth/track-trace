@@ -20,6 +20,16 @@ The explorer consumes Project-scoped, bounded `api.tickets.pageTickets` summarie
 
 Text search runs on the indexed server query before summaries reach the browser, so full descriptions remain searchable even when the displayed excerpt is truncated. Search returns at most 50 matches per lifecycle and indicates when more exist. Project access and customer ownership are enforced by domain operations.
 
+### What search looks at and how it matches
+
+Search reads a Ticket's title, its description, and the problem, changed and to-do lines of its last closing while the Ticket stays resolved. Reopening, Undo and editing keep this up to date. Replies are not searched: a message taken back in LINE would have to leave the search too.
+
+A Ticket matches when it holds every word of the query. An English word or number must be whole, except that the last one typed may be the beginning of a longer one. A Thai word matches anywhere in a sentence, from one letter up. Case, the two ways to type sara am, and tone marks typed or left out make no difference, so `ยา` also finds `ย้าย`. When no Ticket holds every word, the list shows the ones that hold the most of them.
+
+Thai has no spaces, so the index (`searchPieces`) holds each Thai run as overlapping pieces of one, two and three letters (`shared/search-pieces.ts`). The database takes 16 terms per query and returns at most 1,024 candidates, which are then checked against the real words in `searchText`. A search that stops at that bound, or at its 8 MiB read budget, says that more may exist. The field holds at most 12,000 pieces (about 110 KB of random Thai letters at the longest description, under half of that for ordinary text).
+
+Tickets saved before this field are missing from search until an operator runs the paged, repeatable backfill once: `pnpm convex:local run ticket_search:backfill '{}'` (on a shared deployment, the same function from its dashboard).
+
 ## Registry provenance
 
 - `@reui/c-table-14`: semantic shadcn Table, Ticket ID/title/tag/status composition, adapted to required columns and sorting.

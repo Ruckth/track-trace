@@ -30,7 +30,7 @@ async function days() {
   const words = () => f.pushed().flat().map(message => message.words.join("\n"));
   const answers = () => f.replied().flat().map(message => message.words.join("\n"));
   const inbox = async (token = TOKEN.primary) => (await f.t.query(api.staff_inbox.page, { token, projectId: f.projectId, paginationOpts: { numItems: 50, cursor: null } }))
-    .page.filter(item => item.category === "nudge").map(item => ({ kind: item.kind, ticketId: item.ticketId, read: item.read }));
+    .page.filter(item => item.category === "nudge" && item.kind !== "untaken").map(item => ({ kind: item.kind, ticketId: item.ticketId, read: item.read }));
   const remind = async (when: number) => {
     vi.setSystemTime(when);
     await f.t.mutation(internal.planned.remind, {});
