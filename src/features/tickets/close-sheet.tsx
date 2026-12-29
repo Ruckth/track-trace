@@ -10,6 +10,7 @@ import { useStaffCopy } from "@/lib/staff-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { useDraftClosing, useDraftOffered, useTicketLineChat } from "./adapters/line";
 import { closeDraftCopy } from "./close-draft-copy";
+import { VersionPick } from "@/features/news/version-pick";
 import { ClosePhotos } from "./close-photos";
 import { CLOSING_LIMIT, type Closing } from "../../../shared/ticket-closing";
 import type { ClosingDraft, CloseRequest } from "./use-close-sheet";
@@ -73,8 +74,8 @@ function Draft({ ticketId, full, onLines }: { ticketId: CloseRequest["ticketId"]
 export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel }: {
   open: boolean; request: CloseRequest; initial: ClosingDraft;
   onDraft: (draft: ClosingDraft) => void;
-  /** `lines` left out: resolve and send nothing extra. */
-  onAnswer: (lines?: Closing) => void;
+  /** `lines` left out: resolve and send nothing extra. A picked version goes either way. */
+  onAnswer: (lines?: Closing, fixedIn?: string) => void;
   onCancel: () => void;
 }) {
   const copy = useStaffCopy(), stepCopy = useStepCopy();
@@ -121,7 +122,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     initialFocus={() => (touch ? only : problem).current}>
     <form className="space-y-2.5" onSubmit={event => {
       event.preventDefault();
-      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}), ...(draft.pictures?.length ? { pictures: draft.pictures } : {}) });
+      if (ready) onAnswer({ problem: draft.problem, changed: draft.changed, ...(draft.todo.trim() ? { todo: draft.todo } : {}), ...(draft.pictures?.length ? { pictures: draft.pictures } : {}) }, draft.fixedIn);
     }}>
       {(unanswered > 0 || left > 0) && <Notice tone="warning">
         {unanswered > 0 && <><p className="font-semibold">{copy.unansweredTitle(unanswered)}</p><p>{copy.unansweredBody(reference)}</p></>}
@@ -134,9 +135,10 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
       <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>
+      <Quiet><VersionPick ticketId={ticketId} picked={draft.fixedIn} onPick={fixedIn => change({ fixedIn })} /></Quiet>
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">
-        <Button ref={only} type="button" variant="outline" onClick={() => onAnswer()}>{copy.closeOnly}</Button>
+        <Button ref={only} type="button" variant="outline" onClick={() => onAnswer(undefined, draft.fixedIn)}>{copy.closeOnly}</Button>
         <Button type="submit" disabled={!ready}><Send aria-hidden />{copy.closeSend}</Button>
       </DialogFooter>
     </form>

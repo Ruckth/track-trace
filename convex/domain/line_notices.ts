@@ -6,10 +6,12 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { morningAfter, noticeMessage, type LineLocale } from "../../shared/line-messages";
+import { morningAfter, newsPicture, noticeMessage, type LineLocale } from "../../shared/line-messages";
+import { chatImages, copyNamed } from "./chat_pictures";
 import { DELIVERY_FRESH_MS, queueDelivery, talkingChat } from "./line_compose";
 import { lineTalkEnabled } from "./line_news";
 import { followed, heard, NOTICE_CHATS, rowsOf } from "./line_notice_promise";
+import { dropPicture, NEWS_DAYS, NEWS_TITLE } from "./news";
 import { notifyProjectNudge } from "./staff_inbox";
 
 export { heard, NOTICE_CHATS, rowsOf };
@@ -104,6 +106,22 @@ export async function botsShort(ctx: Reader, projectId: Id<"projects">, going: {
 }
 
 export type Words = { th?: string; en?: string };
+
+/** The titles of one round. The app asks for both; a group goes without one that is missing. */
+export function noticeTitles(titles: Words, required: boolean) {
+  const kept: Words = {};
+  for (const locale of ["th", "en"] as const) {
+    const title = titles[locale]?.replace(/\s+/g, " ").trim();
+    if (!title) {
+      if (required) throw new Error("LINE_NOTICE_NEEDS_TITLE");
+      continue;
+    }
+    if (title.length > NEWS_TITLE) throw new Error("LINE_NOTICE_TOO_LONG");
+    kept[locale] = title;
+  }
+  return kept;
+}
+
 /** The words of one round, in the languages it needs. A missing one stops the whole send. */
 export function noticeWords(words: Words, locales: LineLocale[]) {
   const kept: Words = {};
@@ -127,8 +145,12 @@ export async function holdNotice(ctx: MutationCtx, noticeId: Id<"lineNotices">, 
 async function push(ctx: MutationCtx, notice: Notice, row: Row, talking: Talking, end: boolean) {
   const { locale } = talking.bot, text = (end ? { th: notice.endTextTh, en: notice.endTextEn } : { th: notice.textTh, en: notice.textEn })[locale];
   if (!text) return false;
+  const title = locale === "th" ? notice.titleTh : notice.titleEn;
+  const copy = !end && notice.picture ? await copyNamed(ctx, notice.picture) : null;
+  const [picture] = copy ? chatImages([copy]) : [];
   const deliveryId = await queueDelivery(ctx, talking, { ticketIds: [], noticeChatId: row._id,
-    messages: [noticeMessage(locale, text, end ? undefined : notice.nextAt, Date.now())] });
+    messages: [noticeMessage(locale, text, end ? undefined : notice.nextAt, Date.now(), end ? {} : { title, startsOn: notice.startsOn }),
+      ...(picture ? [newsPicture(title ?? text, picture)] : [])] });
   await ctx.db.patch(row._id, end ? { endDeliveryId: deliveryId, endState: "waiting" } : { deliveryId, state: "waiting" });
   return true;
 }
@@ -201,8 +223,10 @@ export async function launchNotice(ctx: MutationCtx, noticeId: Id<"lineNotices">
       else await unsent(ctx, row, end, "failed");
     }
   }
+  // The app does not depend on what LINE can take: it shows the news when its time has come.
   await ctx.db.patch(noticeId, { sendAt: undefined, ending: undefined, morning: undefined, attempt: undefined,
-    wordsAt: now, ...(end && (queued || cancelled) ? { endedAt: now } : {}) });
+    wordsAt: now, ...(!end && notice.app && notice.appAt === undefined ? { appAt: now } : {}),
+    ...(end && (queued || cancelled) ? { endedAt: now } : {}) });
 }
 
 /** LINE did not say how many messages are left. Asked twice more, then nothing goes. */
@@ -218,7 +242,7 @@ export async function postponeNotice(ctx: MutationCtx, noticeId: Id<"lineNotices
 export function retryable(notice: Notice, row: Row, now: number): { end: boolean } | undefined {
   const end = row.endState !== undefined, state = end ? row.endState : row.state;
   const words = end ? notice.endTextTh ?? notice.endTextEn : notice.textTh ?? notice.textEn;
-  if ((state !== "failed" && state !== "limit") || notice.sendAt !== undefined || !words) return undefined;
+  if ((state !== "failed" && state !== "limit") || notice.sendAt !== undefined || notice.takenBackAt !== undefined || !words) return undefined;
   // The news is not sent after its end, or once an ending was tried.
   if (!end && (notice.endedAt !== undefined || notice.endTextTh !== undefined || notice.endTextEn !== undefined)) return undefined;
   return now - (notice.wordsAt ?? notice.createdAt) < NOTICE_RETRY_MS ? { end } : undefined;
@@ -277,13 +301,27 @@ export async function recoverNotices(ctx: MutationCtx, now: number) {
   for (const notice of due) await watchPromise(ctx, notice._id, notice.dueAt!);
 }
 
-/** The words go 30 days after they were last sent, the counts after a year. */
+/** The words go 30 days after they were last sent, or once the app has shown them long enough. The counts go after a year. */
 export async function expireNotices(ctx: MutationCtx, now: number) {
   const worded = await ctx.db.query("lineNotices").withIndex("by_words", q => q.gt("wordsAt", 0).lte("wordsAt", now - 30 * day)).take(100);
-  for (const notice of worded) if (notice.sendAt === undefined) await ctx.db.patch(notice._id,
-    { textTh: undefined, textEn: undefined, endTextTh: undefined, endTextEn: undefined, wordsAt: undefined });
+  for (const notice of worded) {
+    if (notice.sendAt !== undefined) continue;
+    // Still in the app: looked at again when it leaves. Retry is long over, so moving `wordsAt` changes nothing else.
+    if (notice.appAt !== undefined && notice.takenBackAt === undefined && notice.appAt > now - NEWS_DAYS * day) {
+      await ctx.db.patch(notice._id, { wordsAt: notice.appAt + (NEWS_DAYS - 30) * day });
+      continue;
+    }
+    await dropPicture(ctx, notice);
+    await ctx.db.patch(notice._id, { textTh: undefined, textEn: undefined, endTextTh: undefined, endTextEn: undefined,
+      titleTh: undefined, titleEn: undefined, picture: undefined, wordsAt: undefined });
+  }
   const old = await ctx.db.query("lineNotices").withIndex("by_created", q => q.lte("createdAt", now - 365 * day)).take(20);
   for (const notice of old) {
+    const seen = await ctx.db.query("newsSeen").withIndex("by_notice", q => q.eq("noticeId", notice._id)).take(500);
+    for (const row of seen) await ctx.db.delete(row._id);
+    // The rest of a long list goes next time, and the notice after it.
+    if (seen.length === 500) continue;
+    await dropPicture(ctx, notice);
     for (const row of await rowsOf(ctx, notice._id)) await ctx.db.delete(row._id);
     for (const item of await ctx.db.query("staffInbox").withIndex("by_notice", q => q.eq("noticeId", notice._id)).take(50)) await ctx.db.delete(item._id);
     await ctx.db.delete(notice._id);

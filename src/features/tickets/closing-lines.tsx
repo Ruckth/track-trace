@@ -7,7 +7,7 @@ import { closingCopy } from "./closing-copy";
 type Props = {
   ticketId: Id<"tickets">;
   /** Staff read their own words over the lines. */
-  labels?: typeof closingCopy.en;
+  labels?: Omit<typeof closingCopy.en, "closingVersion">;
   /** For a row of a list: what changed, and what there is to do. */
   brief?: boolean;
   /** For an issue that came back: the lines of the time before, under this heading. */
@@ -30,8 +30,9 @@ function Lines({ ticketId, labels, brief, last }: Props) {
   const lines = useTicketClosing(ticketId, !!last), own = useCopy(closingCopy);
   const words = labels ?? own;
   if (!lines) return null;
+  const version = "version" in lines && lines.version ? own.closingVersion(lines.version) : undefined;
   if (brief) return <span data-closing className="block min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere] sm:col-start-1">
-    <span className="line-clamp-1">{lines.changed}</span>
+    <span className="line-clamp-1">{lines.changed || version}</span>
     {lines.todo && <span className="line-clamp-2 text-foreground">{words.closingTodo}: {lines.todo}</span>}
   </span>;
   const shown = [[words.closingProblem, lines.problem], [words.closingChanged, lines.changed], [words.closingTodo, lines.todo]] as const;
@@ -43,5 +44,6 @@ function Lines({ ticketId, labels, brief, last }: Props) {
         <dd>{text}</dd>
       </div>)}
     </dl>
+    {version && <p className="mt-1 text-xs text-muted-foreground">{version}</p>}
   </div>;
 }

@@ -20,8 +20,10 @@ const SIGN_IN_BYTES = 243_450;
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
 // A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
-const CUSTOMER_WORKSPACE_BYTES = 74_600;
-const STAFF_WORKSPACE_BYTES = 106_250;
+// The line for news at the top of the list, which loads with the news itself (+40 B, and room for CI).
+const CUSTOMER_WORKSPACE_BYTES = 74_940;
+// News and versions in the Project menu, and the version picked with a close (+134 B, and room for CI).
+const STAFF_WORKSPACE_BYTES = 106_700;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).

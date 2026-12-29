@@ -7,6 +7,7 @@ export const find = ticketKeyQuery({ name: "ticket_keys:find", ...agent.find });
 export const read = ticketKeyQuery({ name: "ticket_keys:read", ...agent.read });
 export const change = ticketKeyMutation({ name: "ticket_keys:change", ...agent.change });
 export const create = ticketKeyMutation({ name: "ticket_keys:create", ...agent.create });
+export const version = ticketKeyMutation({ name: "ticket_keys:version", ...agent.version });
 
 /** What the key may do, for the list of tools an app is shown. */
 export const access = ticketKeyQuery({ name: "ticket_keys:access", args: {}, handler: ctx => ({ permission: ctx.permission }) });

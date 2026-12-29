@@ -54,6 +54,8 @@ export type UpdateInput = {
   title?: string; description?: string; expectedVersion?: number;
   /** What the customer reads about the fix. Only with status resolved, on one Ticket. */
   closing?: Closing;
+  /** The version that fixed them, by name. Only with status resolved. */
+  fixedIn?: string;
 };
 
 const OPEN: TicketStatus[] = ["new", "acknowledged", "in_progress", "waiting_for_customer"];
@@ -148,8 +150,13 @@ export abstract class AgentTickets {
     return Array.isArray(refs) ? rows : rows[0];
   }
 
+  /** Writes a version of a Project. `day` is `2027-01-14`; left out: today, or the day it has. */
+  async version(project: string, name: string, input: { day?: string; note?: string } = {}) {
+    return await this.send("version", defined({ project, name, ...input }));
+  }
+
   /** Writes to the customer. `ask` waits for their answer; `changes` apply in the same transaction. */
-  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing"> = {}): Promise<ChangedTicket & { requestId: string }> {
+  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing" | "fixedIn"> = {}): Promise<ChangedTicket & { requestId: string }> {
     const { body, ask, link, requestId: given } = typeof input === "string" ? { body: input } as ReplyInput : input;
     const requestId = this.requestId(given);
     try {

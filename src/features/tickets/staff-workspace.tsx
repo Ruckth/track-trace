@@ -56,6 +56,7 @@ import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
+const NewsPage = lazy(() => import("@/features/news/news-page").then(module => ({ default: module.NewsPage })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
@@ -153,17 +154,17 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // has to be asked about, so no other resolve waits. When the question fails, ask the person.
     const seenOutside = status === "done" && (item.hasCustomerOwner === true
       || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
-    let closing: Closing | undefined;
+    let closing: Closing | undefined, fixedIn: string | undefined;
     // Another Project is open by now, and these questions are not about it.
     if (seenOutside) {
       const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true }) : null;
       if (!answer || !live()) return null;
-      closing = answer.closing;
+      ({ closing, fixedIn } = answer);
     } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    const version = await moves.moveItem(item, status, live, closing);
+    const version = await moves.moveItem(item, status, live, closing, fixedIn);
     if (version !== null && status === "done") closeSheet.resolved(item._id);
     return version;
   }
@@ -511,6 +512,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
+    {tool === "news" && project && <Suspense><NewsPage project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "members" && project && <ProjectMembersDialog project={project} owner={owner} open onOpenChange={() => setTool(null)} />}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
       <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>

@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { currentClosing, lastClose } from "./domain/closings";
 import { readableTicket } from "./domain/operations";
+import { fixedIn } from "./domain/versions";
 import { actorQuery, staffQuery } from "./functions";
 
 /** What was fixed, for staff and for the Ticket's own customer. */
@@ -8,7 +9,11 @@ export const forTicket = actorQuery({
   name: "closings:forTicket", args: { ticketId: v.id("tickets") },
   handler: async (ctx, { ticketId }) => {
     const ticket = await readableTicket(ctx, ctx.actor, ticketId);
-    return ticket ? await currentClosing(ctx, ticket) : null;
+    if (!ticket) return null;
+    const lines = await currentClosing(ctx, ticket), version = await fixedIn(ctx, ticket);
+    if (!version) return lines;
+    // A version alone has no lines to stand under.
+    return { ...(lines ?? { problem: "", changed: "" }), version };
   },
 });
 
