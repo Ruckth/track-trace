@@ -2,7 +2,7 @@
 // Strictly targets the disposable local backend.
 // The CLI rewrites .env.local when it selects a deployment, so the shared
 // development settings are saved first and always restored afterwards.
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadPorts } from "./worktree-ports.mjs";
 import { parse } from "dotenv";
@@ -61,6 +61,16 @@ async function stopKeeper() {
     await new Promise(done => { keeper.once("exit", done); keeper.kill("SIGINT"); });
   }
 }
+// Stopping a local backend leaves its Node executor running, about 90 MB each time.
+// Stop the ones that ran in this checkout and whose backend is gone.
+function stopLeftExecutors() {
+  const { stdout: processes } = spawnSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 2 ** 26 });
+  for (const [, pid] of (processes ?? "").matchAll(/^\s*(\d+)\s+1\s.*local\.cjs --ipc-path /gm)) {
+    const { stdout: folder } = spawnSync("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { encoding: "utf8" });
+    if (!folder?.split("\n").includes(`n${process.cwd()}`)) continue;
+    try { process.kill(Number(pid)); } catch { /* It has just exited. */ }
+  }
+}
 // Install handlers before startup so interruption cannot strand shared settings.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, async () => {
@@ -104,6 +114,7 @@ child.on("error", async (error) => {
 });
 child.on("exit", async (code, signal) => {
   await stopKeeper();
+  stopLeftExecutors();
   restore();
   process.exit(code ?? (signal ? 1 : 0));
 });
