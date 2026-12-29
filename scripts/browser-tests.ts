@@ -59,8 +59,9 @@ async function main() {
     if (suite === "explore") process.exitCode = await run("explore", ["tsx", "--tsconfig", "tsconfig.test.json", "tests/browser/explore-draft.ts"]);
     else {
       const grep = process.env.BROWSER_GREP;
-      // Three groups of about the same length, so none passes 20 minutes in CI. The composer
-      // group also has the smaller suites and Explorer, the chat group the component gallery.
+      // Four groups, so that none passes 25 minutes in CI. The composer group also has the smaller suites
+      // and Explorer, the chat group the component gallery. `customers` is what customers and staff tell each
+      // other: LINE, closing, news, reports, prices and notes. Add a new file to the shorter one of the last two.
       const customerQueue = "tests/browser/customer-queue.test.ts";
       // These run after the other suites: they add Projects of their own.
       const customerQuestions = "tests/browser/customer-questions.test.ts";
@@ -82,9 +83,39 @@ async function main() {
           "tests/browser/page-worker.test.ts",
           "tests/browser/page-tools.test.ts",
         ] : []),
-        ...(suite === "workflows" || suite === "workspace" ? ["tests/browser/workflows.test.ts", "tests/browser/staff-questions.test.ts", "tests/browser/closing.test.ts", "tests/browser/again.test.ts", "tests/browser/chat-pictures.test.ts", "tests/browser/steps.test.ts", "tests/browser/ticket-key.test.ts", "tests/browser/line.test.ts", "tests/browser/line-notices.test.ts", "tests/browser/line-answers.test.ts", "tests/browser/line-team.test.ts", "tests/browser/monthly-report.test.ts", "tests/browser/ticket-pages.test.ts", customerQueue, customerQuestions, "tests/browser/app-look.test.ts", "tests/browser/staff-queue.test.ts", "tests/browser/planned.test.ts", "tests/browser/customers.test.ts", "tests/browser/requests.test.ts", "tests/browser/push.test.ts", "tests/browser/team-notes.test.ts", "tests/browser/guides.test.ts", "tests/browser/news.test.ts", "tests/browser/same.test.ts", ownerSetup] : []),
+        // One file a line, so that branches which each add one do not meet.
+        ...(suite === "workflows" || suite === "customers" ? [
+          "tests/browser/customers.test.ts",
+          "tests/browser/closing.test.ts",
+          "tests/browser/again.test.ts",
+          "tests/browser/line.test.ts",
+          "tests/browser/line-notices.test.ts",
+          "tests/browser/line-answers.test.ts",
+          "tests/browser/line-team.test.ts",
+          "tests/browser/chat-pictures.test.ts",
+          "tests/browser/guides.test.ts",
+          "tests/browser/monthly-report.test.ts",
+          "tests/browser/news.test.ts",
+          "tests/browser/requests.test.ts",
+          "tests/browser/same.test.ts",
+          "tests/browser/team-notes.test.ts",
+        ] : []),
+        ...(suite === "workflows" || suite === "workspace" ? [
+          "tests/browser/workflows.test.ts",
+          "tests/browser/staff-questions.test.ts",
+          "tests/browser/steps.test.ts",
+          "tests/browser/ticket-key.test.ts",
+          "tests/browser/ticket-pages.test.ts",
+          customerQueue,
+          customerQuestions,
+          "tests/browser/app-look.test.ts",
+          "tests/browser/staff-queue.test.ts",
+          "tests/browser/planned.test.ts",
+          "tests/browser/push.test.ts",
+          ownerSetup,
+        ] : []),
         // Before/after screenshots of real routes run only when a label is given.
-        ...(suite !== "workspace" && suite !== "chat" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
+        ...(suite !== "workspace" && suite !== "customers" && suite !== "chat" && process.env.EVIDENCE_LABEL ? ["tests/browser/evidence.test.ts"] : []),
       ];
       const workflows = await run("workflows", ["tsx", "--tsconfig", "tsconfig.test.json", "--test", "--test-concurrency=1",
         ...(grep ? [`--test-name-pattern=${grep}`] : []), ...files]);
