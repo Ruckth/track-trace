@@ -85,10 +85,9 @@ test("a waiting price stays in the Owner's Today when the customer writes about 
   expect(await groups(owner, false)).toEqual([["price", [id]]]);
   expect(await groups(owner, true)).toEqual([["price", [id]]]);
   expect(await groups(staff, true)).toEqual([["wrote", [id]]]);
-  expect(await groups(staff, false)).toEqual([["wrote", [id]]]);
-  // With the OK given it is the holder's to answer, and an Owner reads it where everybody does.
+  // With the OK given the customer is asked: nothing waits for the Owner, and the team has the last word.
   await f.ok();
-  expect(await groups(owner, true)).toEqual([["wrote", [id]]]);
+  expect(await groups(owner, true)).toEqual([]);
 });
 
 test("a changed price needs both again, and the old question is taken back", async () => {

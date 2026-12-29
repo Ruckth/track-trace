@@ -7,6 +7,7 @@ import { createLine } from "./adapters/line";
 import { assertStaffActor, type LiveActor } from "./authz";
 import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
+import { inProject } from "./domain/businesses";
 import { hasLegacyAccess } from "./pilot_access";
 import { requireUsableProject } from "./domain/projects";
 import { lineTalkEnabled } from "./domain/line_news";
@@ -202,20 +203,19 @@ const staffOf = (ctx: Pick<MutationCtx, "db">, actor: { staffId?: string }) => {
 /** The news around the words: its title and day, and whether and to whom the app shows it. */
 const news = {
   titleTh: v.optional(v.string()), titleEn: v.optional(v.string()), startsOn: v.optional(v.number()),
-  app: v.optional(v.boolean()), audience: v.optional(v.array(v.id("customers"))),
+  app: v.optional(v.boolean()), audience: v.optional(v.array(v.id("businesses"))),
 };
 const written = { ...project, ...words, ...news, kind: noticeKind, nextAt: v.optional(v.number()), chats: ticked, morning: v.boolean(), requestId: v.string() };
 const fresh = { ...written, ...checked, picture: v.optional(v.string()) };
 
 /** The chosen customers, all of them of this Project. Left out: everybody. */
-async function chosen(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, audience: Id<"customers">[] | undefined) {
+async function chosen(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, audience: Id<"businesses">[] | undefined) {
   if (!audience) return undefined;
   const once = [...new Set(audience)];
   if (!once.length) throw new Error("LINE_NOTICE_NO_CUSTOMERS");
   if (once.length > NEWS_AUDIENCE) throw new Error("LINE_NOTICE_TOO_MANY_CUSTOMERS");
-  for (const customerId of once) {
-    const member = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique();
-    if (!member) throw new Error("LINE_NOTICE_CUSTOMERS_CHANGED");
+  for (const businessId of once) {
+    if (!await inProject(ctx, projectId, businessId)) throw new Error("LINE_NOTICE_CUSTOMERS_CHANGED");
   }
   return once;
 }
@@ -244,7 +244,7 @@ export const create = internalActorMutation({
     const noticeId = await ctx.db.insert("lineNotices", {
       projectId, kind, textTh: th, textEn: en, staffId, createdAt: now, wordsAt: now, requestId,
       nextAt: kind === "problem" ? nextAt : undefined, dueAt: kind === "problem" ? nextAt : undefined,
-      titleTh: titles.th, titleEn: titles.en, startsOn, picture, ...(app ? { app: true, audience: audienceIds } : {}),
+      titleTh: titles.th, titleEn: titles.en, startsOn, picture, ...(app ? { app: true, audienceBusinesses: audienceIds } : {}),
     });
     if (copy) await ctx.db.patch(copy._id, { noticeId, expiresAt: undefined });
     for (const { talking: { chat }, people } of list) {

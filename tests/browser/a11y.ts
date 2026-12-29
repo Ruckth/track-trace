@@ -14,7 +14,14 @@ export const EXCLUSIONS: Exclusion[] = [];
 
 export type Finding = { rule: string; impact: string | null | undefined; help: string; targets: string[] };
 
+/** A notice that is still fading has no contrast to measure yet. */
+const noticesSettled = (page: Page) => page.evaluate(() => Promise.race([
+  Promise.allSettled([...document.querySelectorAll("[data-sonner-toast]")].flatMap(notice => notice.getAnimations({ subtree: true })).map(fade => fade.finished)),
+  new Promise(resolve => setTimeout(resolve, 1_000)),
+]).then(() => undefined));
+
 export async function axeFindings(page: Page, label: string) {
+  await noticesSettled(page);
   const results = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
   const findings: Finding[] = [];
   for (const violation of results.violations) {
