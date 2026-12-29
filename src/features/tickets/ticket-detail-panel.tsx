@@ -25,6 +25,8 @@ export type DetailNavigation = {
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  /** Staff: another Ticket named on this one. */
+  onOpenTicket?: (id: Id<"tickets">) => void;
   inline?: boolean;
   focusMode?: boolean;
   onToggleFocus?: () => void;

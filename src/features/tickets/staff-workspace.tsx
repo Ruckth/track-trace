@@ -453,7 +453,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     inResults={selectedId && !data.loading ? order.includes(selectedId) : undefined}
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
-    onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
+    onOpenTicket={nav.changeTicket} onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
     initialSection={nav.section} note={nav.note} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />

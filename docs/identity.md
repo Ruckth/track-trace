@@ -144,6 +144,7 @@ Whoever adds a place where a customer reads or hears something of a Ticket asks 
 | Command line, SDK, MCP and Ticket keys | Staff only. A key finds only the customers of its own Project. A name of more than one customer, their own or a person's, is unclear |
 | [Team notes](ticket-cli.md#team-notes) | Staff only, also for a colleague: no customer function can reach them, and every answer is the same with and without one. They hang on the Ticket and stay with it when it or its person goes to another customer. A note is nothing that was said, so it ends no Undo and keeps no Ticket back |
 | [News in the app](news-and-versions.md) | Has nothing of a Ticket in it. `newsIsFor` decides who it is for. What a version fixed is a staff list; a customer reads a version only on their own Ticket or monthly report |
+| [Shared problems](shared-problems.md) | Staff only: no customer function reads them, so no customer learns that another has the same problem. A "for all" is one send per Ticket through the operation staff use by hand: as each goes out it asks again who the Ticket is for, whether it is Restricted and whether its Project is open, and its LINE news asks `chatMaySee` |
 | Notifications on staff phones | Staff only. A Restricted Ticket shows its reference and nothing else |
 
 ### Rows from before

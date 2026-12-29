@@ -143,7 +143,7 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     }}>
       {warnings}
       {/* Above the fields: who reads decides what to write. */}
-      {many ? <Who>{draftCopy.toMany}</Who> : <>
+      {many ? <Who>{many.readers ?? draftCopy.toMany}</Who> : <>
         <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
         <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
       </>}

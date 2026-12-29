@@ -75,7 +75,7 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
       if (!live()) return;
       if (seenOutside || hasVersions) {
         draftKey = closed.map(item => item._id).sort().join();
-        const answer = await closeSheet.ask({ ticketId: closed[0]._id, reference, unanswered, left, hasCustomer: seenOutside, versionOnly: !seenOutside, many: draftKey });
+        const answer = await closeSheet.ask({ ticketId: closed[0]._id, reference, unanswered, left, hasCustomer: seenOutside, versionOnly: !seenOutside, many: { key: draftKey } });
         if (!answer) return;
         ({ closing, fixedIn } = answer);
       } else if ((left > 0 || unanswered > 0) && !await ask({

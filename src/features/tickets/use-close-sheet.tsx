@@ -5,9 +5,11 @@ import type { Closing } from "../../../shared/ticket-closing";
 
 export type ClosingDraft = { problem: string; changed: string; todo: string; pictures?: string[]; fixedIn?: string };
 /** `versionOnly`: nobody outside reads it, so only the version is asked. */
-export type CloseRequest = { ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean; versionOnly?: boolean;
-  /** Several Tickets close with the same lines; this is where what was typed for them is kept. */
-  many?: string };
+export type CloseRequest = {
+  ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean; versionOnly?: boolean;
+  /** One sheet for several Tickets: where what was typed for them is kept, and who reads when the usual words do not fit. */
+  many?: { key: string; readers?: string };
+};
 type Answer = { closing?: Closing; fixedIn?: string };
 
 const CloseSheet = lazyWithPreload(() => import("./close-sheet").then(module => module.CloseSheet));
@@ -38,7 +40,7 @@ export function useCloseSheet() {
   }), []);
   /** The Ticket is resolved, so its draft has done its work. */
   const resolved = useCallback((ticketId: string) => { drafts.delete(ticketId); }, []);
-  const sheet = request && <CloseSheet fallback={null} key={request.turn} open={open} request={request} initial={drafts.get(request.many ?? request.ticketId) ?? { problem: "", changed: "", todo: "" }}
-    onDraft={draft => { drafts.set(request.many ?? request.ticketId, draft); }} onAnswer={(closing, fixedIn) => settle({ closing, fixedIn })} onCancel={() => settle(null)} />;
+  const sheet = request && <CloseSheet fallback={null} key={request.turn} open={open} request={request} initial={drafts.get(request.many?.key ?? request.ticketId) ?? { problem: "", changed: "", todo: "" }}
+    onDraft={draft => { drafts.set(request.many?.key ?? request.ticketId, draft); }} onAnswer={(closing, fixedIn) => settle({ closing, fixedIn })} onCancel={() => settle(null)} />;
   return { ask, resolved, sheet };
 }

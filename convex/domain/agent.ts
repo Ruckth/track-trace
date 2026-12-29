@@ -26,6 +26,7 @@ import { messageSentBy, recentMessages, sendMessage } from "./conversation";
 import { fullAddress } from "./media_files";
 import { mutationOperation, queryOperation } from "./operation";
 import { addNote, teamNotes } from "./ticket_notes";
+import { join, sameMark } from "./same";
 import { keyNameReader } from "./key_audit";
 import { customerReader } from "./businesses";
 import { namedCustomer, withOnlyPerson } from "./named_customer";
@@ -467,6 +468,40 @@ export const note = mutationOperation({
     if (!found) throw refused("TICKET_UNAVAILABLE", `${ref} does not exist or is not available.`, ref);
     const { created } = await addNote(ctx, found._id, body, requestId);
     return { ref: formatTicketNumber(found.ticketNumber, found.projectKey), created };
+  },
+});
+
+/** Puts Tickets of one Project under one shared problem. Only staff ever hear of it. */
+export const same = mutationOperation({
+  args: { refs: v.array(v.string()) },
+  handler: async (ctx, { refs }) => {
+    if (refs.length > 25) throw refused("INVALID_INPUT", "Name 2 to 25 Tickets.");
+    const rows = new Map<Id<"tickets">, Doc<"tickets">>();
+    for (const ref of refs) {
+      const found = await ticketByRef(ctx, ref);
+      if (!found) throw refused("TICKET_UNAVAILABLE", `${ref} does not exist or is not available.`, ref);
+      rows.set(found._id, found);
+    }
+    const all = [...rows.values()];
+    if (all.length < 2) throw refused("INVALID_INPUT", "Name 2 to 25 Tickets.");
+    if (all.some(row => row.projectId !== all[0].projectId)) throw refused("SAME_OTHER_PROJECT", "Only Tickets of one Project go together.");
+    // The one that already has a shared problem leads, so the others join it; otherwise the first one names it.
+    const lead = all.find(row => row.sharedId) ?? all[0];
+    let sharedId = lead.sharedId, added = 0;
+    for (const row of all) {
+      if (row === lead) continue;
+      try {
+        const joined = await join.handler(ctx, { ticketId: row._id, with: { ticketId: lead._id } });
+        sharedId = joined.sharedId;
+        added += joined.added.length;
+      } catch (error) {
+        const code = errorCode(error) ?? "UNAVAILABLE", ref = formatTicketNumber(row.ticketNumber, row.projectKey);
+        throw refused(code, code === "SAME_ALREADY" ? `${ref} is in another shared problem. Take it out in the app first.`
+          : code === "SAME_FULL" ? "That shared problem is full." : `${ref} cannot be added.`, ref);
+      }
+    }
+    const mark = (await sameMark(ctx, sharedId!))!;
+    return { title: mark.title, tickets: mark.tickets, customers: mark.customers ?? 0, added };
   },
 });
 

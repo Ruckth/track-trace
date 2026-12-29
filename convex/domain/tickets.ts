@@ -12,6 +12,7 @@ import { countLoad } from "./staff_load";
 import { recordClosing, removeClosing } from "./closings";
 import { recordFix, recountFixes, removeFix } from "./versions";
 import { refreshSearch } from "./ticket_search";
+import { recountShared } from "./same_count";
 import { ticketSearchFields } from "../../shared/search-pieces";
 import { queueKey, todayKeys } from "../../shared/ticket-queue";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
@@ -255,6 +256,7 @@ export async function applyTicketChange(
   }
   await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
   await countLoad(ctx, input.doc, { ...input.doc, ...plan.patch });
+  if (input.doc.sharedId && (plan.before.lifecycle !== plan.after.lifecycle || changesCustomer(input.changes))) await recountShared(ctx, input.doc.sharedId);
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,
