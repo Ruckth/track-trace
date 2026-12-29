@@ -329,3 +329,18 @@ test("a new person of the same customer hears of the open price question, once",
   await f.setCustomer(id, { businessId: clinic, personId: som.id });
   expect(await heard()).toBe(before + 1);
 });
+
+test("a Request closed after a no is in no version's fixes, and its line is only the reason", async () => {
+  const f = await setup();
+  const { t, owner, staff, nok, id, projectId } = f;
+  await t.mutation(api.versions.add, { token: staff, projectId, name: "26.11.01", day: Date.now() });
+  await f.write({ ok: true }, owner);
+  await f.answer(nok.token, false);
+  const row = await f.ticket();
+  await t.mutation(api.agent.change, { token: staff, refs: [`${row.projectKey}-${String(row.ticketNumber).padStart(4, "0")}`], status: "done", fixedIn: "26.11.01",
+    closing: { problem: "Sales by day", changed: "Too much for now" } });
+  expect((await t.query(api.versions.list, { token: staff, projectId })).versions[0].fixes).toBe(0);
+  const read = await t.query(api.closings.forTicket, { token: nok.token, ticketId: id });
+  expect(read).toMatchObject({ declined: true, changed: "Too much for now" });
+  expect(read).not.toHaveProperty("version");
+});

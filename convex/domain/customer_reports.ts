@@ -18,6 +18,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { belongsTo } from "../authz";
 import { peopleInProject } from "./businesses";
 import { closingLines } from "./closings";
+import { versionOfClose } from "./versions";
 import { queueDelivery } from "./line_compose";
 import { chatBelongs } from "./line_news";
 import { noticeChats } from "./line_notices";
@@ -103,8 +104,8 @@ export async function factsOf(ctx: Reader, projectId: Id<"projects">, { business
       openList.push({ ...issue, ...(planned ? { plannedFor: ticket.plannedFor } : {}) });
     // A Request the customer said no to was not fixed.
     } else if (stood.createdAt >= month && !declined(ticket)) {
-      const lines = await closingLines(ctx, ticket._id, stood._id);
-      fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}) });
+      const lines = await closingLines(ctx, ticket._id, stood._id), version = await versionOfClose(ctx, ticket._id, stood._id);
+      fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}), ...(version ? { version } : {}) });
       took.push(stood.createdAt - ticket.createdAt);
     }
   }

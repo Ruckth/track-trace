@@ -2,6 +2,7 @@ import { ChevronRight, FileText } from "lucide-react";
 import { useRouter } from "@tanstack/react-router";
 import type { Id } from "@convex/_generated/dataModel";
 import { Disclosure } from "@/components/ui/disclosure";
+import { NewsList } from "@/features/news/customer-news";
 import { CustomerArchiveList } from "@/features/tickets/customer-archive";
 import { APP_PATHS } from "@/lib/app-routes";
 import { useI18n } from "@/lib/i18n";
@@ -30,9 +31,10 @@ function ReportLinks({ projectId }: { projectId: Id<"projects"> | undefined }) {
   </Disclosure>;
 }
 
-/** Under the customer's list: the monthly reports, then what they archived. */
+/** Under the customer's list: the news, the monthly reports, then what they archived. */
 export function UnderList({ projectId }: { projectId: Id<"projects"> | undefined }) {
   return <>
+    <NewsList projectId={projectId} />
     <ReportLinks projectId={projectId} />
     <CustomerArchiveList projectId={projectId} />
   </>;

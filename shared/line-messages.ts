@@ -7,6 +7,7 @@ import type { AgreedPoint } from "./agreement";
 import { ASK_UNSURE, optionLabel, type AskQuestion } from "./customer-asks";
 import type { LinePeriod } from "./line-choice";
 import type { Closing } from "./ticket-closing";
+import { longDay } from "./news";
 
 export type LineLocale = "th" | "en";
 type Action = { type: "postback"; label: string; data: string; displayText: string } | { type: "uri"; label: string; uri: string };
@@ -103,6 +104,7 @@ const en = {
   openIssues: (count: number) => count === 1 ? "1 open issue" : `${count} open issues`, more: (count: number) => `${count} more`, none: "No open issues.",
   // News for many groups.
   worksAgain: "It works again. You don’t need to do anything.", nextNews: (time: string) => `Next news at ${time}.`,
+  newsFrom: (day: string) => `From ${day}`, fixedIn: (version: string) => `Fixed in version ${version}`,
   hello: "Hi! Our team will approve this chat soon. Then news about your issues comes here.\n\nTo see what is open, tag me and write “status”.\n\nI read only messages that tag me or reply to me, and files sent with them.",
   // What we fixed
   problem: "Problem", changed: "Changed", todo: "For you to do", worksNow: "Does it work now?",
@@ -174,6 +176,7 @@ const th: typeof en = {
   closed: "คำถามนี้ปิดแล้ว", answeredElsewhere: "คำถามนี้มีคนตอบในแอปแล้ว",
   openIssues: count => `ยังไม่เสร็จ ${count} เรื่อง`, more: count => `อีก ${count} เรื่อง`, none: "ไม่มีเรื่องค้าง",
   worksAgain: "ใช้งานได้ตามปกติแล้ว ไม่ต้องทำอะไรเพิ่ม", nextNews: time => `จะแจ้งอีกครั้ง ${time} น.`,
+  newsFrom: day => `ตั้งแต่${day}`, fixedIn: version => `แก้ไขแล้วในเวอร์ชัน ${version}`,
   hello: "สวัสดี ทีมงานจะอนุมัติแชตนี้เร็ว ๆ นี้ จากนั้นข่าวของเรื่องที่แจ้งจะมาที่นี่\n\nถ้าอยากดูเรื่องที่ยังไม่เสร็จ ให้แท็กบอตแล้วพิมพ์ “สถานะ”\n\nบอตอ่านเฉพาะข้อความที่แท็กถึงบอตหรือตอบกลับบอต และไฟล์ที่ส่งมาด้วยกัน",
   // What we fixed
   problem: "ปัญหา", changed: "สิ่งที่แก้", todo: "สิ่งที่คุณต้องทำ", worksNow: "ใช้ได้แล้วไหม",
@@ -277,6 +280,10 @@ function pictureParts(pictures: ChatImage[], action?: (picture: ChatImage) => Ac
   return [{ type: "box", layout: beside ? "horizontal" : "vertical", margin: "md", ...(beside ? { spacing: "sm" as const } : {}), contents: pictures.map(image) }];
 }
 
+/** The one picture of a piece of news, under its words. */
+export const newsPicture = (alt: string, picture: ChatImage): LineMessage =>
+  bubble(alt, pictureParts([picture], shown => ({ type: "uri", label: "Open", uri: shown.url })));
+
 /** A shared page: its title, up to three of its pictures and Open. */
 export function pageMessage(texts: LineTexts, issue: Issue, title: string, pictures: ChatImage[], link: string): LineMessage {
   return bubble(`${issue.reference} · ${title}`, [small(heading(issue)), strong(title),
@@ -312,7 +319,7 @@ export function askMessage(texts: LineTexts, issue: Issue, ask: { id: string; se
  * `eventId` names this fix, so an old button cannot speak for a later one.
  * Without it nobody is asked whether it works.
  */
-export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, closing?: Closing, pictures: ChatImage[] = []): LineMessage {
+export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, closing?: Closing, pictures: ChatImage[] = [], version?: string): LineMessage {
   const tap = (fixed: boolean) => { const label = fixed ? texts.fixedYes : texts.fixedNo; return button(label, tapAction(issue, label, { kind: "fixed", id: eventId!, fixed }), undefined, true); };
   const lines: Part[] = closing ? [strong(texts.done, GREEN), ...(["problem", "changed", "todo"] as const).flatMap((key): Part[] => closing[key]
     ? [{ type: "box", layout: "vertical", margin: "md", contents: [small(texts[key]), { type: "text", text: closing[key], size: "sm", color: INK, wrap: true }] }] : [])] : [];
@@ -320,7 +327,8 @@ export function fixedMessage(texts: LineTexts, issue: Issue, eventId?: string, c
     { type: "box", layout: "horizontal", spacing: "sm", margin: "md", contents: [tap(true), tap(false)] }] : [];
   // A tap on a photo shows it large.
   const photos = pictureParts(pictures, picture => ({ type: "uri", label: texts.open, uri: picture.url }));
-  return bubble(`${issue.reference} · ${closing ? `${texts.done}: ${closing.changed}` : texts.isItFixed}`, [small(heading(issue)), ...lines, ...photos, ...question]);
+  return bubble(`${issue.reference} · ${closing ? `${texts.done}: ${closing.changed}` : texts.isItFixed}`, [small(heading(issue)), ...lines,
+    ...(version ? [{ ...small(texts.fixedIn(version)), margin: "md" as const }] : []), ...photos, ...question]);
 }
 
 /** `day`: already in words. Left out when none is set, or it has passed. */
@@ -394,7 +402,10 @@ export function bangkokClock(clock: string, now: number) {
   return at > now ? at : at + 24 * HOUR;
 }
 /** News for many groups, as staff wrote it. A promised time for more stands under it, with its day when that is not today. */
-export function noticeMessage(locale: LineLocale, text: string, nextAt: number | undefined, now: number): LineMessage {
+export function noticeMessage(locale: LineLocale, words: string, nextAt: number | undefined, now: number,
+  { title, startsOn }: { title?: string; startsOn?: number } = {}): LineMessage {
+  const head = [title, startsOn === undefined ? undefined : lineTexts[locale].newsFrom(longDay(startsOn, locale))].filter(Boolean).join("\n");
+  const text = head ? `${head}\n\n${words}` : words;
   if (nextAt === undefined || nextAt <= now) return textMessage(text);
   const time = new Intl.DateTimeFormat(locale === "th" ? "th-TH" : "en-GB", {
     timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23",

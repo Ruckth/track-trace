@@ -39,8 +39,8 @@ export function setupRoutingTestClock() {
   });
 }
 
-export async function routingFixture() {
-  const t = identityTest(modules);
+export async function routingFixture(options?: { limits: boolean }) {
+  const t = identityTest(modules, options);
   for (const name of ["owner", "primary", "backup"] as const) {
     const staff = await t.mutation(fixtures.staff, { email: `${name}@fixture.test`, name, role: name === "owner" ? "owner" : "staff" });
     TOKEN[name] = staff.session;

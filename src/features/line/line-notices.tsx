@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
 import { bangkokClock, lineTexts, nightNear, type LineLocale } from "../../../shared/line-messages";
+import { isoDay, readIsoDay } from "../../../shared/planned-day";
+import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
@@ -15,30 +17,53 @@ import { Segmented } from "@/components/ui/segmented";
 import { Textarea } from "@/components/ui/textarea";
 import { useSecondsLeft } from "@/lib/held-action";
 import { useI18n } from "@/lib/i18n";
+import { useConfirm } from "@/components/ui/confirm";
+import { useNewsCustomers } from "@/features/news/adapters/convex";
+import { chatCopy } from "@/features/tickets/chat-copy";
 import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
 import { useLineNoticeActions, useLineNotices, type LineNotice, type NoticeCount } from "./adapters/convex";
 import { useNoticeCopy, type NoticeCopy } from "./notice-copy";
+import { noticeReady, noticeWhere } from "./notice-where";
 
 const problemIn = (copy: NoticeCopy, error: unknown) => {
   const code = error instanceof ConvexError ? (error.data as { code?: string }).code : undefined;
   return { code, words: (code && copy.errors[code]) || copy.failedChange };
 };
 
-/** Write once to the ticked groups, or tell them it works again. */
-function NoticeSheet({ project, noticeId, close, sent }: {
-  project: ProjectSummary; noticeId?: LineNotice["noticeId"]; close: () => void; sent: (noticeId: LineNotice["noticeId"]) => void;
+/** What news starts with when it comes from somewhere, such as a version's fixes. */
+export type NewsDraft = { title: Record<LineLocale, string>; text: Record<LineLocale, string>; day?: number };
+
+/** Write once, to the app, to the ticked groups or both, or tell them it works again. */
+function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst, draft, close, sent }: {
+  project: ProjectSummary; ending?: LineNotice; on: boolean; reachable: boolean; pictures: boolean;
+  /** Opened where news is at home, so the app is ticked. */
+  appFirst: boolean;
+  draft?: NewsDraft; close: () => void; sent: (noticeId: LineNotice["noticeId"]) => void;
 }) {
   const copy = useNoticeCopy();
   const { language } = useI18n();
   const { count, send, end } = useLineNoticeActions();
-  const ending = noticeId !== undefined;
+  const noticeId = ended?.noticeId;
+  const ending = ended !== undefined;
+  // News that only the app has asks LINE nothing.
+  const [start] = useState(() => noticeWhere(ended, { on, reachable }, appFirst));
+  const [toApp, setToApp] = useState(start.toApp);
+  const [toLine, setToLine] = useState(start.toLine);
+  const [chosen, setChosen] = useState(false);
+  const [audience, setAudience] = useState<string[]>([]);
+  const customers = useNewsCustomers(project._id, !ending && toApp && chosen);
+  const [title, setTitle] = useState<Record<LineLocale, string>>(draft?.title ?? { th: "", en: "" });
+  const [day, setDay] = useState(draft?.day === undefined ? "" : isoDay(draft.day));
+  const [picture, setPicture] = useState<{ bytes: ArrayBuffer; url: string }>();
+  const [badPicture, setBadPicture] = useState(false);
+  useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
   const [counted, setCounted] = useState<NoticeCount>();
   const [problem, setProblem] = useState<string>();
   const [off, setOff] = useState<string[]>([]);
-  const [kind, setKind] = useState<"problem" | "planned">("problem");
+  const [kind, setKind] = useState<"problem" | "planned">(draft ? "planned" : "problem");
   const [text, setText] = useState<Record<LineLocale, string>>(ending
-    ? { th: lineTexts.th.worksAgain, en: lineTexts.en.worksAgain } : { th: "", en: "" });
+    ? { th: lineTexts.th.worksAgain, en: lineTexts.en.worksAgain } : draft?.text ?? { th: "", en: "" });
   const [next, setNext] = useState("");
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,57 +78,102 @@ function NoticeSheet({ project, noticeId, close, sent }: {
   }, [count, project._id, noticeId, copy]);
   const asked = useRef(false);
   useEffect(() => {
-    if (asked.current) return;
+    if (!toLine || asked.current) return;
     asked.current = true;
     read();
-  }, [read]);
+  }, [toLine, read]);
 
-  const ticked = counted?.chats.filter(chat => chat.people !== undefined && !off.includes(chat.chatId)) ?? [];
-  // Before the groups are known, or with none ticked, both languages stay open.
-  const needed = (["th", "en"] as const).filter(locale => !ticked.length || ticked.some(chat => chat.locale === locale));
+  const ticked = (toLine ? counted?.chats.filter(chat => chat.people !== undefined && !off.includes(chat.chatId)) : undefined) ?? [];
+  // The app reads either language. Before the groups are known, or with none ticked, both stay open.
+  const needed = (["th", "en"] as const).filter(locale => toApp || !ticked.length || ticked.some(chat => chat.locale === locale));
   const bots = counted?.bots.map(bot => {
     const mine = ticked.filter(chat => chat.botId === bot.botId);
     return { ...bot, name: mine[0]?.botName, messages: mine.reduce((total, chat) => total + chat.people!, 0) };
   }).filter(bot => bot.messages) ?? [];
-  const short = bots.some(bot => bot.left !== undefined && bot.messages > bot.left);
-  const missing = (locale: LineLocale) => ticked.some(chat => chat.locale === locale) && !text[locale].trim();
+  const short = toLine && bots.some(bot => bot.left !== undefined && bot.messages > bot.left);
+  const missing = (locale: LineLocale) => (toApp || ticked.some(chat => chat.locale === locale)) && !text[locale].trim();
+  const untitled = (locale: LineLocale) => !ending && toApp && !title[locale].trim();
+  const nobody = !ending && toApp && chosen && !audience.length;
+
+  async function choosePicture(file: File | undefined) {
+    setBadPicture(false);
+    if (!file) return;
+    try {
+      const bytes = await chatCopy(file);
+      setPicture({ bytes, url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) });
+    } catch { setBadPicture(true); }
+  }
 
   function submit(morning: boolean) {
     if (sending.current) return;
     setTried(true);
     setProblem(undefined);
-    if (needed.some(missing)) return;
+    if (needed.some(missing) || needed.some(untitled) || nobody) return;
     sending.current = true;
     setBusy(true);
     const chats = ticked.map(({ chatId, joinedAt }) => ({ chatId, joinedAt }));
     const words = { textTh: needed.includes("th") ? text.th : undefined, textEn: needed.includes("en") ? text.en : undefined };
-    const nextAt = kind === "problem" && next ? bangkokClock(next, Date.now()) : undefined;
+    const nextAt = kind === "problem" && next && chats.length ? bangkokClock(next, Date.now()) : undefined;
+    const news = {
+      titleTh: title.th.trim() || undefined, titleEn: title.en.trim() || undefined, startsOn: day ? readIsoDay(day) : undefined, image: picture?.bytes,
+      ...(toApp ? { app: true, audience: chosen ? audience as Id<"customers">[] : undefined } : {}),
+    };
     const going = noticeId ? end({ projectId: project._id, noticeId, chats, morning, ...words }).then(() => noticeId)
-      : send({ projectId: project._id, kind, chats, morning, requestId, nextAt, ...words });
+      : send({ projectId: project._id, kind, chats, morning, requestId, nextAt, ...words, ...news });
     void going.then(sent, error => {
       const { code, words } = problemIn(copy, error);
       setProblem(words);
       // What LINE or the chats say has changed, so it is read again.
-      if (code === "LINE_CHAT_STATE_CHANGED" || code === "LINE_NOTICE_GROUP_UNREADABLE" || code === "LINE_NOTICE_LIMIT") read();
+      if (code === "LINE_NOTICE_GROUPS_FIRST" || code === "LINE_CHAT_STATE_CHANGED" || code === "LINE_NOTICE_GROUP_UNREADABLE" || code === "LINE_NOTICE_LIMIT") read();
       sending.current = false;
       setBusy(false);
     });
   }
-  const ready = !!ticked.length && !short;
+  // Groups that were ticked for must all be there, and the night is theirs alone.
+  const ready = noticeReady({ ending, toApp, toLine, ticked: ticked.length, short, noGroups: counted?.chats.length === 0 });
+  const atNight = night && ticked.length > 0;
 
   // It stays open while it sends, so the words and what went wrong are not lost.
-  return <Dialog open onOpenChange={close} dismissible={!busy} title={ending ? copy.worksAgain : copy.write}>
-    <form className="grid gap-3" onSubmit={(event: FormEvent) => { event.preventDefault(); if (ready) submit(night); }}>
+  return <Dialog open onOpenChange={close} dismissible={!busy} title={ending ? copy.worksAgain : appFirst ? copy.writeNews : copy.write}>
+    <form className="grid gap-3" onSubmit={(event: FormEvent) => { event.preventDefault(); if (ready) submit(atNight); }}>
+      {!ending && reachable && <fieldset className="flex min-w-0 flex-wrap gap-x-4">
+        <legend className="text-control font-medium">{copy.where}</legend>
+        <Choice checked={toApp} onChange={event => setToApp(event.target.checked)}>{copy.toApp}</Choice>
+        <Choice checked={toLine} onChange={event => setToLine(event.target.checked)}>{copy.toLine}</Choice>
+      </fieldset>}
+      {!toApp && !toLine && <p className="text-xs text-muted-foreground">{copy.pickWhere}</p>}
+      {!ending && toApp && <div className="space-y-1">
+        <p aria-hidden className="text-control font-medium">{copy.who}</p>
+        <Segmented label={copy.who} value={chosen ? "chosen" : "all"} onChange={value => setChosen(value === "chosen")}
+          options={[{ value: "all", label: copy.everybody }, { value: "chosen", label: copy.chosen }]} />
+        {chosen && (!customers ? <Loading label={copy.reading} /> : !customers.length ? <p className="text-sm text-muted-foreground">{copy.noCustomers}</p>
+          : <Rows>{customers.map(customer => <li key={customer.customerId} className="py-0.5">
+            <Choice checked={audience.includes(customer.customerId)}
+              onChange={event => setAudience(old => event.target.checked ? [...old, customer.customerId] : old.filter(id => id !== customer.customerId))}>{customer.name}</Choice>
+          </li>)}</Rows>)}
+        {tried && nobody && <Notice>{copy.needsChosen}</Notice>}
+      </div>}
       {!ending && <Segmented label={copy.kind} value={kind} onChange={setKind}
         options={[{ value: "problem", label: copy.problem }, { value: "planned", label: copy.planned }]} />}
+      {!ending && needed.map(locale => <Field key={`title-${locale}`} label={locale === "th" ? copy.titleTh : copy.titleEn} hint={toApp ? undefined : copy.optional}
+        error={tried && untitled(locale) ? copy.needsTitle : undefined}>
+        <Input lang={locale} maxLength={100} autoComplete="off" value={title[locale]} onChange={event => setTitle(old => ({ ...old, [locale]: event.target.value }))} />
+      </Field>)}
       {needed.map(locale => <Field key={locale} label={locale === "th" ? copy.textTh : copy.textEn}
         error={tried && missing(locale) ? locale === "th" ? copy.needsTh : copy.needsEn : undefined}>
         <Textarea grow lang={locale} maxLength={1_000} value={text[locale]} onChange={event => setText(old => ({ ...old, [locale]: event.target.value }))} />
       </Field>)}
-      {!ending && kind === "problem" && <Field label={copy.nextAt} hint={next ? copy.alsoReads(lineTexts[language].nextNews(next)) : undefined}>
+      {!ending && <Field label={copy.startsOn}><Input type="date" className="w-44" value={day} onChange={event => setDay(event.target.value)} /></Field>}
+      {!ending && pictures && <Field label={copy.picture} error={badPicture ? copy.badPicture : undefined}>
+        {picture ? <div className="flex flex-wrap items-end gap-2">
+          <img src={picture.url} alt="" className="max-h-32 max-w-full rounded-md" />
+          <Button type="button" size="sm" variant="outline" onClick={() => setPicture(undefined)}>{copy.removePicture}</Button>
+        </div> : <Input type="file" accept="image/*" onChange={event => void choosePicture(event.target.files?.[0])} />}
+      </Field>}
+      {!ending && kind === "problem" && toLine && <Field label={copy.nextAt} hint={next ? copy.alsoReads(lineTexts[language].nextNews(next)) : undefined}>
         <Input type="time" className="w-36" value={next} onChange={event => setNext(event.target.value)} />
       </Field>}
-      {!counted ? problem ? <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => { setProblem(undefined); read(); }}>{copy.readAgain}</Button>
+      {!toLine ? null : !counted ? problem ? <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={() => { setProblem(undefined); read(); }}>{copy.readAgain}</Button>
         : <Loading label={copy.reading} />
         : !counted.chats.length ? <p className="text-sm text-muted-foreground">{copy.none}</p>
           : <fieldset className="min-w-0">
@@ -115,13 +185,13 @@ function NoticeSheet({ project, noticeId, close, sent }: {
             </li>)}</Rows>
           </fieldset>}
       {problem && <Notice>{problem}</Notice>}
-      {short && <Notice tone="warning">{copy.notEnough}</Notice>}
-      {night && !!ticked.length && <p className="text-sm">{copy.night}</p>}
+      {short && <Notice tone="warning">{copy.notEnough}{ending && toApp && ` ${copy.appStill}`}</Notice>}
+      {atNight && <p className="text-sm">{copy.night}</p>}
       <DialogFooter>
         <div className="me-auto text-sm tabular-nums text-muted-foreground" role="status">
           {bots.map(bot => <p key={bot.botId}>{counted!.bots.length > 1 && `${bot.name}: `}{copy.cost(bot.messages, bot.left)}</p>)}
         </div>
-        {night ? <>
+        {atNight ? <>
           <Button type="button" size="sm" variant="outline" disabled={!ready} busy={busy} onClick={() => submit(false)}>{copy.sendNow}</Button>
           <Button type="submit" size="sm" disabled={!ready} busy={busy}>{copy.sendAtEight}</Button>
         </> : <Button type="submit" size="sm" disabled={!ready} busy={busy}>{copy.send}</Button>}
@@ -146,10 +216,11 @@ const bad = new Set<string>(["failed", "limit", "unknown"]);
 function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSummary; notice: LineNotice; focus: boolean; writeEnd: () => void }) {
   const copy = useNoticeCopy();
   const { formatDate } = useI18n();
-  const { undo, retry } = useLineNoticeActions();
+  const { undo, retry, takeBack } = useLineNoticeActions();
   const [busy, setBusy] = useState<string>();
   const running = useRef(false);
   const [shown, setShown] = useState<boolean>();
+  const { ask, prompt } = useConfirm();
   const undoButton = useRef<HTMLButtonElement>(null);
   const now = useMinute();
   const waiting = notice.sendAt !== undefined;
@@ -177,11 +248,14 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
     && !waiting && notice.endedAt === undefined && !notice.followed && notice.canEnd;
 
   return <li data-notice={notice.noticeId} className="space-y-1 py-2">
+    {prompt}
     <div className="flex items-start gap-2">
       <div className="min-w-0 flex-1">
+        {notice.title && <p className="text-sm font-medium [overflow-wrap:anywhere]">{notice.title}</p>}
         <p className="line-clamp-2 text-sm [overflow-wrap:anywhere]">{notice.text ?? copy.wordsGone}</p>
         <p className="text-xs text-muted-foreground">
-          {formatDate(notice.sentAt ?? notice.createdAt)} · {copy.toGroups(notice.chats.length)}
+          {formatDate(notice.sentAt ?? notice.createdAt)} · {notice.app && !notice.chats.length ? copy.appOnly : copy.toGroups(notice.chats.length)}
+          {notice.inApp && !!notice.chats.length && ` · ${copy.inApp}`}{notice.takenBack && ` · ${copy.takenBack}`}
           {notice.kind === "planned" && ` · ${copy.planned}`}{notice.endedAt !== undefined && ` · ${copy.ended}`}
         </p>
       </div>
@@ -190,8 +264,11 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
         : notice.canEnd && <Button type="button" size="sm" variant="outline" onClick={writeEnd}>{copy.worksAgain}</Button>}
     </div>
     {overdue && <p className="text-xs font-medium text-tone-amber">{copy.overdue(formatDate(notice.nextAt!))}</p>}
+    {notice.inApp && !waiting && <Button type="button" size="sm" variant="text" busy={busy === "takeBack"}
+      onClick={() => void ask({ title: copy.takeBackTitle, description: copy.takeBackBody, confirmLabel: copy.takeBack, confirmVariant: "destructive" })
+        .then(yes => { if (yes) run("takeBack", () => takeBack({ noticeId: notice.noticeId })); })}>{copy.takeBack}</Button>}
     {waiting ? <p className="text-xs" role="status">{notice.ending && `${copy.worksAgain} · `}<Waiting sendAt={notice.sendAt!} morning={notice.morning} /></p>
-      : <Disclosure title={<span className="text-xs">{summary}</span>} className="[&>summary]:min-h-control-sm" bodyClassName="pb-0"
+      : !!notice.chats.length && <Disclosure title={<span className="text-xs">{summary}</span>} className="[&>summary]:min-h-control-sm" bodyClassName="pb-0"
         open={shown ?? states.some(state => bad.has(state))} onOpenChange={setShown}>
         <ul>{notice.chats.map(chat => {
           const state = chat.endState ?? chat.state;
@@ -206,11 +283,18 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
   </li>;
 }
 
-/** News for many groups on the Project's LINE page, with the last notices under it. */
-export function LineNotices({ project, show }: { project: ProjectSummary; show?: string }) {
+/**
+ * News for many groups and the customer app, with the last of it under the button.
+ * It stands on the Project's LINE page, and with `page` on the News page, where no LINE is needed.
+ */
+export function LineNotices({ project, show, page = false, draft, onDraftUsed }: {
+  project: ProjectSummary; show?: string; page?: boolean;
+  /** Opens the form with these words in it. */
+  draft?: NewsDraft; onDraftUsed?: () => void;
+}) {
   const copy = useNoticeCopy();
   const data = useLineNotices(project._id);
-  const [sheet, setSheet] = useState<{ noticeId?: LineNotice["noticeId"] }>();
+  const [sheet, setSheet] = useState<{ ending?: LineNotice }>();
   const [justSent, setJustSent] = useState<string>();
   const section = useRef<HTMLElement>(null);
   const ready = !!data;
@@ -224,16 +308,21 @@ export function LineNotices({ project, show }: { project: ProjectSummary; show?:
     }, 100);
     return () => clearTimeout(timer);
   }, [show, ready]);
-  if (!data || (!data.on && !data.notices.length)) return null;
+  if (!data) return page ? <Loading /> : null;
+  if (!page && !data.on && !data.notices.length) return null;
+  const reachable = data.on && data.groups > 0;
+  const open = sheet ?? (draft ? {} : undefined);
+  const shut = () => { setSheet(undefined); onDraftUsed?.(); };
   return <Section as="section" ref={section} className="scroll-mt-16 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h3 className="font-semibold">{copy.title}</h3>
-      {data.on && <Button type="button" size="sm" disabled={!data.groups} onClick={() => setSheet({})}>{copy.write}</Button>}
+      <h3 className="font-semibold">{page ? copy.newsTitle : copy.title}</h3>
+      {page ? <Button type="button" size="sm" onClick={() => setSheet({})}>{copy.writeNews}</Button>
+        : data.on && <Button type="button" size="sm" disabled={!data.groups} onClick={() => setSheet({})}>{copy.write}</Button>}
     </div>
-    {data.on && !data.groups && <p className="text-xs text-muted-foreground">{copy.noGroups}</p>}
+    {!page && data.on && !data.groups && <p className="text-xs text-muted-foreground">{copy.noGroups}</p>}
     {!!data.notices.length && <Rows className="border-b-0">{data.notices.map(notice => <NoticeRow key={notice.noticeId} project={project} notice={notice}
-      focus={justSent === notice.noticeId} writeEnd={() => setSheet({ noticeId: notice.noticeId })} />)}</Rows>}
-    {sheet && <NoticeSheet project={project} noticeId={sheet.noticeId} close={() => setSheet(undefined)}
-      sent={noticeId => { setSheet(undefined); setJustSent(noticeId); }} />}
+      focus={justSent === notice.noticeId} writeEnd={() => setSheet({ ending: notice })} />)}</Rows>}
+    {open && <NoticeSheet project={project} ending={open.ending} on={data.on} reachable={reachable} pictures={data.pictures} appFirst={page}
+      draft={open.ending ? undefined : draft} close={shut} sent={noticeId => { shut(); setJustSent(noticeId); }} />}
   </Section>;
 }
