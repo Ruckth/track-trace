@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, MoreHorizontal } from "lucide-react";
 import { AgainMark } from "@/components/again-mark";
+import { SameMark } from "@/features/same/same-mark";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -76,7 +77,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
             {item.lifecycle === "archived" && <div><TicketPurgeEligibility archivedAt={item.archivedAt} blocked={"purgeBlocked" in item && item.purgeBlocked === true} /></div>}</TableCell>
           <TableCell><div data-ticket-customer className="max-w-36 truncate xl:max-w-48" title={item.customer?.name}>{item.customer?.name}</div></TableCell>
           <TableCell className="hidden xl:table-cell"><div className="min-w-24"><TicketTagList tags={item.tags ?? []} /></div></TableCell>
-          <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><AgainMark times={item.cameBack} /><TicketStepFacts item={item} /><TicketCustomerReply item={item} /></div></TableCell>
+          <TableCell><div className="flex flex-wrap items-center gap-x-2 gap-y-0.5"><TicketStatusMark status={item.status} className="whitespace-nowrap" /><AgainMark times={item.cameBack} /><SameMark same={item.same} /><TicketStepFacts item={item} /><TicketCustomerReply item={item} /></div></TableCell>
           <TableCell><TicketUrgency score={item.urgencyScore} /></TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell">{formatDate(item.createdAt)}</TableCell>
           <TableCell className="hidden whitespace-nowrap text-muted-foreground 2xl:table-cell">{formatDate(item.updatedAt)}</TableCell>

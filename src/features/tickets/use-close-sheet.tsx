@@ -4,7 +4,11 @@ import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import type { Closing } from "../../../shared/ticket-closing";
 
 export type ClosingDraft = { problem: string; changed: string; todo: string; pictures?: string[] };
-export type CloseRequest = { ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean };
+export type CloseRequest = {
+  ticketId: Id<"tickets">; reference: string; unanswered: number; left: number; hasCustomer: boolean;
+  /** One sheet for several Tickets of one problem: its own draft, and who reads instead of one Ticket's reader. */
+  many?: { key: string; readers: string };
+};
 type Answer = { closing?: Closing };
 
 const CloseSheet = lazyWithPreload(() => import("./close-sheet").then(module => module.CloseSheet));
@@ -35,7 +39,7 @@ export function useCloseSheet() {
   }), []);
   /** The Ticket is resolved, so its draft has done its work. */
   const resolved = useCallback((ticketId: string) => { drafts.delete(ticketId); }, []);
-  const sheet = request && <CloseSheet fallback={null} key={request.turn} open={open} request={request} initial={drafts.get(request.ticketId) ?? { problem: "", changed: "", todo: "" }}
-    onDraft={draft => { drafts.set(request.ticketId, draft); }} onAnswer={closing => settle({ closing })} onCancel={() => settle(null)} />;
+  const sheet = request && <CloseSheet fallback={null} key={request.turn} open={open} request={request} initial={drafts.get(request.many?.key ?? request.ticketId) ?? { problem: "", changed: "", todo: "" }}
+    onDraft={draft => { drafts.set(request.many?.key ?? request.ticketId, draft); }} onAnswer={closing => settle({ closing })} onCancel={() => settle(null)} />;
   return { ask, resolved, sheet };
 }

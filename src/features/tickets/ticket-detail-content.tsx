@@ -1,6 +1,7 @@
 import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgainMark } from "@/components/again-mark";
+import { TicketSame } from "@/features/same/ticket-same";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
 import { MediaThumbs } from "@/components/media-thumbs";
 import type { MediaViewerHandle } from "@/components/media-viewer";
@@ -269,6 +270,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </div>}
     </header>
     <TicketOpened ticket={ticket} />
+    <TicketSame key={ticket._id} ticket={ticket} onOpenTicket={props.onOpenTicket} />
     {!archived && edit === "content" && <DetailEdit item={ticket} staff operations={operations} onClose={finishEdit} />}
     {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
     <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>

@@ -26,7 +26,7 @@ const MAX_BODY_BYTES = 256 * 1024;
 const APP_ORIGINS = ["https://claude.ai", "https://claude.com"];
 
 type Key = { selector: string; digest: string };
-type Calls = Pick<typeof internal.ticket_keys, "overview" | "find" | "read" | "change" | "create" | "note">;
+type Calls = Pick<typeof internal.ticket_keys, "overview" | "find" | "read" | "change" | "create" | "note" | "same">;
 type Input<K extends keyof Calls> = FunctionArgs<Calls[K]>["input"];
 
 const CALLS: { [K in keyof Calls]: (ctx: ActionCtx, args: { key: Key; input: Input<K> }) => Promise<FunctionReturnType<Calls[K]>> } = {
@@ -36,6 +36,7 @@ const CALLS: { [K in keyof Calls]: (ctx: ActionCtx, args: { key: Key; input: Inp
   change: (ctx, args) => ctx.runMutation(internal.ticket_keys.change, args),
   create: (ctx, args) => ctx.runMutation(internal.ticket_keys.create, args),
   note: (ctx, args) => ctx.runMutation(internal.ticket_keys.note, args),
+  same: (ctx, args) => ctx.runMutation(internal.ticket_keys.same, args),
 };
 
 function respond(status: number, body?: object) {

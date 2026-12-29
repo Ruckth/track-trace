@@ -13,6 +13,7 @@ import { retireTicketPages } from "./domain/pages";
 import { forgetCopy, takeBackTicket } from "./domain/chat_pictures";
 import { CHAT_FILE } from "../shared/chat-picture";
 import { settlePurgedTicket } from "./domain/shop_rewards";
+import { dropEmptyShared } from "./domain/same_count";
 import { forgetInReports } from "./domain/customer_reports";
 import { hasLegacyAccess, mediaCleanupEnabled, activeDeploymentProject, requireLegacyAccess } from "./pilot_access";
 
@@ -151,6 +152,7 @@ export const advance = internalJobMutation({
       await settlePurgedTicket(ctx, ticket._id);
       await forgetInReports(ctx, ticket);
       await ctx.db.delete(ticket._id);
+      if (ticket.sharedId) await dropEmptyShared(ctx, ticket.sharedId);
       phase = "delete_events";
     } else if (phase === "delete_events") {
       const { ticketId } = job;

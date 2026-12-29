@@ -36,6 +36,7 @@ const AGENT_FUNCTIONS = {
   read: (http: ConvexHttpClient, args: AgentArgs<"read">) => http.query(api.agent.read, args),
   change: (http: ConvexHttpClient, args: AgentArgs<"change">) => http.mutation(api.agent.change, args),
   note: (http: ConvexHttpClient, args: AgentArgs<"note">) => http.mutation(api.agent.note, args),
+  same: (http: ConvexHttpClient, args: AgentArgs<"same">) => http.mutation(api.agent.same, args),
 };
 
 /** An access token the deployment refused before running anything: safe to replace and send again. */
@@ -56,7 +57,7 @@ export class TicketClient extends AgentTickets {
   protected async send<K extends AgentCall>(name: K, args: AgentArgs<K>): Promise<AgentResult<K>> {
     const call = AGENT_FUNCTIONS[name] as unknown as (http: ConvexHttpClient, args: AgentArgs<K>) => Promise<AgentResult<K>>;
     try {
-      if (name === "change" || name === "note") requireNoOpenStudy(this.deps.studies, this.deps.now());
+      if (name === "change" || name === "note" || name === "same") requireNoOpenStudy(this.deps.studies, this.deps.now());
       const key = ticketKey(this.deps.env);
       if (key) return await callWithKey(this.deps, this.deployment, key, name, args);
       try {
