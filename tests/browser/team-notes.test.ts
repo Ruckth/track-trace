@@ -111,5 +111,21 @@ async function flow(language: Language, device: typeof phone | Record<string, ne
   await customer.context.close();
 }
 
+test("a Ticket without a customer takes notes and has no reply", async () => {
+  const id = (await convex.mutation(api.tickets.createTextTicket, { token: seed.sessions[0], projectKey: "POS", title: "Our own cabling at Café Nine", description: "", requestId: crypto.randomUUID() })).ticket._id;
+  const staff = await open(await browsers.get(), "staff", "en", undefined, phone);
+  await staff.page.goto(`${baseURL}/staff?project=POS&ticket=${id}`, loaded);
+  const box = staff.page.getByRole("textbox", { name: words.en.note });
+  await box.fill("Cable is ordered", { timeout: 30_000 });
+  await box.press("Control+Enter");
+  await staff.page.locator("[data-note-id]").getByText("Cable is ordered").waitFor();
+  assert.equal(await box.inputValue(), "");
+  assert.equal(await staff.page.getByRole("group").getByRole("button", { name: words.en.reply, exact: true }).count(), 0);
+  await fits(staff.page);
+  await shot(staff.page, "note-without-customer");
+  await expectAccessible(staff.page, "notes of a Ticket without a customer");
+  await staff.context.close();
+});
+
 test("a team note on a computer is written apart from the reply, names somebody and opens from their alert", () => flow("en", {}));
 test("a team note on a phone in Thai", () => flow("th", phone));
