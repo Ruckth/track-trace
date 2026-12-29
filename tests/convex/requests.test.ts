@@ -54,7 +54,10 @@ test("a Request starts once an Owner has said OK and its own person yes, and onl
   await f.ok();
   expect((await f.ticket()).okWaits).toBeUndefined();
   const ask = await f.askId();
-  await expect(f.answer(som.token, true)).rejects.toThrow("PRICE_OWN_PERSON");
+  // Neither yes nor no is a colleague's to say: they read who decides.
+  for (const yes of [true, false]) await expect(f.answer(som.token, yes)).rejects.toThrow("PRICE_OWN_PERSON");
+  expect(await t.query(api.asks.get, { token: som.token, id: ask })).toMatchObject({ ownOnly: true });
+  expect((await f.ticket()).quote).not.toHaveProperty("no");
   await expect(f.answer(ploy.token, true)).rejects.toThrow();
   await expect(f.start()).rejects.toThrow("PRICE_NOT_AGREED");
   expect((await t.query(api.asks.get, { token: som.token, id: ask })).priceBy).toBeTruthy();
@@ -287,7 +290,7 @@ test("once a price is written only an Owner makes the Request a Problem, and nev
   expect((await f.ticket()).kind).toBe("problem");
 });
 
-test("Undo of a customer change gives back the yes or the open question, or says to ask again", async () => {
+test("Undo of a customer change gives back the yes or the open question, or is refused", async () => {
   const f = await setup();
   const { t, owner, staff, nok, dental, id } = f;
   const move = async () => {
@@ -299,21 +302,18 @@ test("Undo of a customer change gives back the yes or the open question, or says
   await f.write({ ok: true }, owner);
   const ask = await f.askId();
   // The open question.
-  expect(await (await move())()).not.toHaveProperty("askAgain");
+  await (await move())();
   expect(await f.ticket()).toMatchObject({ status: "waiting", quote: { askId: ask } });
   expect((await t.run(({ db }) => db.get(ask)))!.state).toBe("open");
   // The yes.
   await f.answer(nok.token, true);
-  expect(await (await move())()).not.toHaveProperty("askAgain");
+  await (await move())();
   expect((await f.ticket()).quote).toMatchObject({ askId: ask, yes: { by: nok.id } });
   expect((await t.run(({ db }) => db.get(ask)))!.lockedAt).toBeUndefined();
-  // Something was written in between.
+  // Something was written in between: nothing is handed back, and the price has to be asked again.
   const undo = await move();
   await f.write({ baht: AMOUNT + 1 });
-  const later = (await f.ticket()).version;
-  const done = (await t.run(({ db }) => db.query("ticketEvents").collect())).filter(event => event.action === "customer_changed").at(-1)!;
-  void undo;
-  expect(await t.mutation(api.businesses.undoTicketCustomer, { token: staff, eventId: done._id, expectedVersion: later })).toMatchObject({ askAgain: true });
+  await expect(undo()).rejects.toThrow(/CUSTOMER_UNDO_UNAVAILABLE_SAID|VERSION_CONFLICT/);
   expect((await f.ticket()).quote).not.toHaveProperty("yes");
 });
 

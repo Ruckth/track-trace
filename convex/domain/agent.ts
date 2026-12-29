@@ -556,16 +556,16 @@ export const change = mutationOperation({
         const saved = await currentClosing(ctx, found);
         if (!saved || !sameClosing(saved, closing)) throw refused("TICKET_RESOLVED", "It is resolved already, and the lines go with the change that resolves it. Reopen it first.", ref);
       }
+      if (args.fixedIn !== undefined && !await versionNamed(ctx, found.projectId, args.fixedIn)) {
+        const names = (await versionsOf(ctx, found.projectId, 5)).map(item => item.name).join(", ");
+        throw refused("VERSION_UNKNOWN", `${found.projectKey} has no version ${args.fixedIn}. ${names ? `Latest: ${names}.` : `Add one with: version ${found.projectKey} ${args.fixedIn}.`}`, ref);
+      }
       const setCustomer = async () => {
         const doc = await current(), who = args.customer === null ? null : await customerIn(doc.projectId);
         // Already theirs: naming the customer again does not take the Ticket away from its own person.
         if (who && !who.named.personId && doc.businessId === who.named.businessId) return;
         await setTicketCustomer.handler(ctx, { id, customer: who && who.chosen, expectedVersion: doc.version });
       };
-      if (args.fixedIn !== undefined && !await versionNamed(ctx, found.projectId, args.fixedIn)) {
-        const names = (await versionsOf(ctx, found.projectId, 5)).map(item => item.name).join(", ");
-        throw refused("VERSION_UNKNOWN", `${found.projectKey} has no version ${args.fixedIn}. ${names ? `Latest: ${names}.` : `Add one with: version ${found.projectKey} ${args.fixedIn}.`}`, ref);
-      }
       const setStatus = async () => {
         if (args.status === undefined) return;
         const doc = await current(), needs = args.status === "in_progress" && startNeeds(doc);

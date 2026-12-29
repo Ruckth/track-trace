@@ -63,10 +63,10 @@ export function CustomerTicketRow({ item, turn, found = false, unread, unsent, n
   const { ask, others = 0, kind } = turn ?? {};
   const title = firstLine(item, turn), asked = title !== item.title;
   const line = secondLine(item, turn);
-  // Somebody else of the same customer wrote it.
+  // Somebody else wrote it. Without a name when it is none of their customer now, or it was in LINE.
   const colleague = item.latestReply ? item.latestReply.by : item.sentBy;
   const said = line?.kind === "said" ? t("feedLatestReply", {
-    name: line.by === "team" ? t("threadTeam") : colleague ?? t("threadYou"),
+    name: line.by === "team" ? t("threadTeam") : colleague === undefined ? t("threadYou") : colleague || t("threadOther"),
     reply: (line.fromAnswers ? localizeAnswerSummary(line.text, answerWords(copy)) : line.text) || (line.photos ? photos(line.photos) : t(line.hasLink ? "feedLinkReply" : "feedAttachmentReply")),
   }) : undefined;
   const reply = item.latestReply;

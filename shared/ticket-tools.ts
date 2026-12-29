@@ -36,9 +36,9 @@ const FEW = 2;
 const LOOKUP_CHARS = 2_000;
 
 const STATUSES = ["new", "acknowledged", "in_progress", "waiting_for_customer", "resolved"] as const;
-const TICKET: Field = { type: "string", required: true, positional: true, description: "Like POS-0007." };
-const TICKETS: Field = { type: "strings", required: true, positional: true, description: "Like POS-0007 APP-0012." };
-const REQUEST_ID: Field = { type: "string", description: "To retry: the id from the error." };
+const TICKET: Field = { type: "string", required: true, positional: true, description: "Reference, like POS-0007." };
+const TICKETS: Field = { type: "strings", required: true, positional: true, description: "References, like POS-0007 APP-0012." };
+const REQUEST_ID: Field = { type: "string", description: "To retry a failed call: the id from its error." };
 
 /** Checked before sending: JSON turns a number that did not parse into null, which would clear the score. */
 function urgencyScore(value: string) {
@@ -57,9 +57,9 @@ function priceLine(value: string): Price {
 
 /** The three lines the customer reads about a fix. \`get\` says which language their LINE group reads. */
 const CLOSING_FIELDS = {
-  problem: { type: "string", description: "With resolved, one Ticket: what was wrong, one line the customer reads." },
-  changed: { type: "string", description: "With problem: what changed." },
-  todo: { type: "string", description: "What the customer must do." },
+  problem: { type: "string", description: "With status resolved, one Ticket: what was wrong, in one short line the customer reads." },
+  changed: { type: "string", description: "With problem: what was changed." },
+  todo: { type: "string", description: "What the customer must do now." },
 } as const;
 
 function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
@@ -79,16 +79,16 @@ export const OPERATIONS: readonly Operation[] = [
     run: async tickets => overviewText(await tickets.overview(), tickets.deployment),
   }),
   operation({
-    name: "find", writes: false, summary: "Filter or search Tickets across Projects, newest first. Filters combine; repeatable ones match any value. One or two search matches print in full.",
+    name: "find", writes: false, summary: "Filter or search Tickets, newest first. Filters combine; repeatable ones match any value. A search with one or two matches prints them in full.",
     fields: {
       text: { type: "string", positional: true, description: "Search words." },
       status: { type: "strings", values: ["open", ...STATUSES], description: "open means every status except resolved." },
       project: { type: "strings", description: "Like POS." },
       assignee: { type: "string", description: "me, none, or a staff name." },
-      customer: { type: "string", description: "Whole name or id of a customer or person; an unclear one lists near ones." },
+      customer: { type: "string", description: "Whole name or id of a customer, or of one of its people." },
       archived: { type: "boolean", description: "Archived ones instead." },
-      limit: { type: "integer", description: "1-50; default 20." },
-      after: { type: "string", description: "`more` from the last page." },
+      limit: { type: "integer", description: "Rows, 1-50; 20 by default." },
+      after: { type: "string", description: "The value a previous page printed as `more`." },
     },
     run: async (tickets, input) => {
       const found = await tickets.find(input as FindInput);
@@ -112,8 +112,8 @@ export const OPERATIONS: readonly Operation[] = [
     fields: {
       title: { type: "string", required: true, description: "1-100 characters." },
       description: { type: "string", description: "Up to 10000 characters." },
-      project: { type: "string", description: "Needed with several Projects." },
-      customer: { type: "string", description: "Who it is for: whole name or id of a customer, or of one of its people. They can read the Ticket." },
+      project: { type: "string", description: "Project key; needed when several Projects exist." },
+      customer: { type: "string", description: "Who it is for, named as in find. They can read it." },
       via: { type: "string", values: TOLD_VIA, description: "How the customer told us." },
       image: { type: "strings", local: true, description: "Local path or HTTPS URL; up to 10." },
       "dry-run": { type: "boolean", description: "Validate only." },
@@ -131,7 +131,7 @@ export const OPERATIONS: readonly Operation[] = [
       kind: { type: "string", values: TICKET_KINDS, description: "request: something new." },
       price: { type: "string", description: "Request: '<baht> <days> <what they get>'. People approve it." },
       assignee: { type: "string", description: "me, none, or a staff name." },
-      customer: { type: "string", description: "Customer or person it is for, by whole name or id, or none. It decides who can read it." },
+      customer: { type: "string", description: "Who it is for, named as in find, or none. They can read it; the customer before cannot." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
       ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none. The customer sees it." },
       why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
@@ -139,9 +139,9 @@ export const OPERATIONS: readonly Operation[] = [
       untag: { type: "strings", description: "Tag to remove." },
       archive: { type: "boolean", description: "Archive; restorable for 30 days." },
       restore: { type: "boolean", description: "Restore from the archive." },
-      title: { type: "string", description: "Replace the title; needs expected-version." },
-      description: { type: "string", description: "Replace the description; needs expected-version." },
-      "expected-version": { type: "integer", description: "Refuse at any other version." },
+      title: { type: "string", description: "New title; needs expected-version." },
+      description: { type: "string", description: "New description; needs expected-version." },
+      "expected-version": { type: "integer", description: "Refuse if it is no longer at this version." },
       ...CLOSING_FIELDS,
       "fixed-in": { type: "string", description: "With status resolved: the version that fixed it." },
     },
@@ -185,9 +185,9 @@ export const OPERATIONS: readonly Operation[] = [
     name: "reply", writes: true, summary: "Send a message to the customer on a Ticket. Only when the user asked for it.",
     fields: {
       ticket: TICKET,
-      body: { type: "string", required: true, positional: true, description: "Message text the customer reads." },
+      body: { type: "string", required: true, positional: true, description: "Text the customer reads." },
       ask: { type: "boolean", description: "Wait for their answer: sets waiting_for_customer." },
-      status: { type: "string", values: STATUSES, description: "Also set this status, for example resolved." },
+      status: { type: "string", values: STATUSES, description: "Also set this status." },
       link: { type: "string", description: "HTTPS link to include." },
       ...CLOSING_FIELDS,
       "request-id": REQUEST_ID,

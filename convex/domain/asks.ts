@@ -16,10 +16,11 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
+import { onPricedPage, priceRule } from "./ask_price";
 import { PAGE_START, PAGE_START_YES, priceAccepted } from "../../shared/page-questions";
 import { PRICE_ASK } from "../../shared/request";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
-import { customerWriterReader } from "./businesses";
+import { customerWriterReader, isColleague } from "./businesses";
 import { queueLineNews } from "./line_news";
 import { lineWriterReader } from "./line_people";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
@@ -467,9 +468,6 @@ async function seen(ctx: MutationCtx, ask: Ask, reader?: Id<"customers">) {
   for (const item of await unreadAskAlerts(ctx, ask.ticketId, [ask._id])) if (!reader || item.customerId === reader) await ctx.db.patch(item._id, { readAt: now });
 }
 
-/** A price question of a Request, or a page with a price: it asks to go ahead. */
-const asksPrice = async (ctx: QueryCtx | MutationCtx, ask: Ask) => ask.price !== undefined || ask.pageId !== undefined && (await ctx.db.get(ask.pageId))?.priced === true;
-
 /** Asks the Ticket's own person for this price. The Ticket waits, as with every question. */
 export async function askPrice(ctx: StaffWrite, ticketId: Id<"tickets">, price: NonNullable<Ask["price"]>, at: number) {
   const ticket = await requireTicket(ctx, ctx.actor, ticketId);
@@ -526,9 +524,13 @@ async function recordPriceAnswer(ctx: MutationCtx & { actor: Caller; session: Do
   });
 }
 
+/** This price is the own person's to decide about: every answer, or the yes among these. */
+const theirsToDecide = (rule: Awaited<ReturnType<typeof priceRule>>, ...sets: (readonly AskAnswer[] | undefined)[]) =>
+  rule === "all" || rule === "start" && sets.some(answers => answers && priceAccepted(answers));
+
 /** Everybody of the customer may answer, but only the Ticket's own person says yes to a price, and only they take that yes back. */
 async function requirePriceRight(ctx: MutationCtx & { actor: Caller }, ask: Ask, ticket: Ticket, ...sets: (readonly AskAnswer[] | undefined)[]) {
-  if (!ownsTicket(ctx.actor, ticket) && sets.some(answers => answers && priceAccepted(answers)) && await asksPrice(ctx, ask)) throw new Error("PRICE_OWN_PERSON");
+  if (!ownsTicket(ctx.actor, ticket) && theirsToDecide(await priceRule(ctx, ask, await askQuestions(ctx, ask._id)), ...sets)) throw new Error("PRICE_OWN_PERSON");
 }
 
 export const markSeen = mutationOperation({
@@ -542,7 +544,9 @@ export const markSeen = mutationOperation({
 });
 
 export const answer = mutationOperation({
-  args: { id: v.id("customerAsks"), answers: v.array(askAnswerValidator), requestId: v.string() },
+  args: { id: v.id("customerAsks"), answers: v.array(askAnswerValidator), requestId: v.string(),
+    /** When the answer that these ones replace was given, or null for a question that had none. Pages from before this do not say it. */
+    replaces: v.optional(v.union(v.number(), v.null())) },
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
@@ -560,6 +564,8 @@ export const answer = mutationOperation({
     }
     if (isLocked(ask)) throw new Error("ASK_LOCKED");
     if (row && same) return result(row.submittedAt, row.changedAt);
+    // A colleague answered while this one was being written. They read it first, and then say whether theirs takes its place.
+    if (args.replaces !== undefined && args.replaces !== (row ? row.changedAt ?? row.submittedAt : null)) throw new Error("ASK_ANSWERED");
     await requirePriceRight(ctx, ask, ticket, answers, row?.answers);
     const now = Date.now();
     if (row) await ctx.db.patch(row._id, { answers, requestId, customerId, sessionId: ctx.session._id, changedAt: now });
@@ -574,7 +580,7 @@ export const answer = mutationOperation({
     await notifyStaffReply(ctx, ticket, "answers");
     await recordPriceAnswer(ctx, ticket._id, ask, answers);
     // Composed when it goes out, so an answer changed back before then says nothing.
-    if (priceAccepted(answers) && await asksPrice(ctx, ask)) await queueLineNews(ctx, ticket, { kind: "accepted", ask });
+    if (priceAccepted(answers) && (ask.price || await onPricedPage(ctx, ask))) await queueLineNews(ctx, ticket, { kind: "accepted", ask });
     return result(row?.submittedAt ?? now, row ? now : undefined);
   },
 });
@@ -715,16 +721,26 @@ export const get = queryOperation({
     const { ask, ticket } = await requireAsk(ctx, actor, id);
     const hidden = actor.role === "customer" && ask.state === "withdrawn";
     const content: AskContent = hidden ? {} : await askContent(ctx, ticket, ask);
+    const rule = hidden || actor.role === "staff" || ownsTicket(actor, ticket) ? undefined : await priceRule(ctx, ask, content.questions ?? []);
     return {
       ...publicAsk(ask, actor.role), ticketId: ask.ticketId,
       ...(ask.withdrawnReason ? { withdrawnReason: ask.withdrawnReason } : {}),
-      // Only its own person can say yes to the price on this page, so a colleague reads who that is before they try.
-      ...(actor.role === "customer" && !ownsTicket(actor, ticket) && await asksPrice(ctx, ask)
-        ? { priceBy: ticket.ownerCustomerId ? (await ctx.db.get(ticket.ownerCustomerId))?.displayName ?? "" : "" } : {}),
+      // Only its own person decides about the price, so a colleague reads who that is before they try.
+      ...(rule ? { priceBy: await decidesAbout(ctx, actor, ticket) } : {}),
+      // And there is nothing here they could answer or change.
+      ...(theirsToDecide(rule, content.answers) ? { ownOnly: true as const } : {}),
       ...content,
     };
   },
 });
+
+/** The name of the person who decides about its price. Empty when nobody of the reader's customer can: staff then choose somebody. */
+async function decidesAbout(ctx: QueryCtx, reader: Caller, ticket: Ticket) {
+  const { ownerCustomerId, projectId } = ticket, person = ownerCustomerId && await ctx.db.get(ownerCustomerId);
+  // Somebody who has moved away, is disabled or has left the Project cannot open it any more.
+  return person?.status === "active" && isColleague(reader, person)
+    && await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique() ? person.displayName : "";
+}
 
 /** What a conversation post shows about its ask. */
 export async function messageAsk(ctx: QueryCtx, ticket: Ticket, askId: Id<"customerAsks">, role: Caller["role"]) {

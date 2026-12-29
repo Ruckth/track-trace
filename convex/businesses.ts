@@ -8,8 +8,8 @@ import { businessNameKey, CUSTOMERS_LIMIT } from "../shared/customers";
 import { monthStart } from "../shared/customer-report";
 import { backfillStep } from "./domain/business_backfill";
 import { addBusiness, inProject, linkBusiness, renameBusiness } from "./domain/businesses";
-import { bringAlong as bring, moveJob, movePerson as move, setTicketCustomer as setCustomer, undoTicketCustomer as undoCustomer } from "./domain/ticket_customer";
-import { internalJobMutation, ownerMutation, staffMutation, staffQuery } from "./functions";
+import { bringAlong as bring, moveJob, movePerson as move, setTicketCustomer as setCustomer, staysBehind, undoTicketCustomer as undoCustomer } from "./domain/ticket_customer";
+import { internalJobMutation, ownerMutation, ownerQuery, staffMutation, staffQuery } from "./functions";
 import { activeDeploymentProject } from "./pilot_access";
 
 /** Members of one Project that the lists read. */
@@ -31,8 +31,9 @@ const byName = <Row extends { name: string }>(rows: Row[]) => rows.sort((a, b) =
 /** The customers of a Project with their people, by name: the list, and what somebody is chosen from. */
 export const list = staffQuery({
   name: "businesses:list",
-  args: { projectId: v.id("projects") },
-  handler: async (ctx, { projectId }) => {
+  /** `everybody`: also who is disabled, and by which name each of them signs in. They can be looked for, and not chosen. */
+  args: { projectId: v.id("projects"), everybody: v.optional(v.boolean()) },
+  handler: async (ctx, { projectId, everybody }) => {
     await requireProject(ctx, projectId);
     const [links, members] = await Promise.all([
       ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId)).take(CUSTOMERS_LIMIT.list + 1),
@@ -42,9 +43,12 @@ export const list = staffQuery({
       Promise.all(links.slice(0, CUSTOMERS_LIMIT.list).map(link => ctx.db.get(link.businessId))),
       Promise.all(members.map(member => ctx.db.get(member.customerId))),
     ]);
-    const peopleOf = new Map<Id<"businesses">, { personId: Id<"customers">; name: string }[]>();
+    const peopleOf = new Map<Id<"businesses">, { personId: Id<"customers">; name: string; username?: string; disabled?: true }[]>();
     for (const person of people) {
-      if (person?.businessId && person.status === "active") peopleOf.set(person.businessId, [...peopleOf.get(person.businessId) ?? [], { personId: person._id, name: person.displayName }]);
+      const disabled = person?.status !== "active";
+      if (person?.businessId && (everybody || !disabled)) peopleOf.set(person.businessId, [...peopleOf.get(person.businessId) ?? [], {
+        personId: person._id, name: person.displayName, ...(everybody ? { username: person.username } : {}), ...(disabled ? { disabled } : {}),
+      }]);
     }
     return {
       customers: byName(names.flatMap((business, index) => business
@@ -126,7 +130,7 @@ export const movePerson = ownerMutation({
   args: {
     projectId: v.id("projects"), personId: v.id("customers"),
     to: v.union(v.object({ businessId: v.id("businesses") }), v.object({ name: v.string() })),
-    /** What they sent and their LINE chats go along, and their new colleagues read it. */
+    /** What they sent and their LINE chats go along, and their new colleagues read it. A Ticket stays when a colleague of before said something on it. */
     bring: v.boolean(),
   },
   handler: async (ctx, { projectId, personId, to, bring }) => {
@@ -137,6 +141,17 @@ export const movePerson = ownerMutation({
     if ("businessId" in to && await ctx.db.get(businessId)) await linkBusiness(ctx, projectId, businessId);
     await move(ctx, person, businessId, { bring, staffId: ctx.actor.staffId!, sessionId: ctx.session._id });
     return { businessId };
+  },
+});
+
+/** What the Owner reads before a person takes their Tickets along. */
+export const moveStays = ownerQuery({
+  name: "businesses:moveStays",
+  args: { projectId: v.id("projects"), personId: v.id("customers") },
+  handler: async (ctx, { projectId, personId }) => {
+    await requireProject(ctx, projectId);
+    const person = await ctx.db.get(personId);
+    return person && await staysBehind(ctx, person);
   },
 });
 

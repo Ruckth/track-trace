@@ -30,12 +30,12 @@ Undo, and filter the list by it. A Ticket from LINE starts without a kind.
   or say so, and fixed counts and the monthly report skip it. An Owner going on
   without, or a later yes, ends that (`declined` in `shared/request.ts`).
 - With no person of the customer on the Ticket, choose one, then **Ask the customer**.
-  Colleagues can say no; only the own person says yes. Another person of the same
-  customer is alerted to the open question.
+  Only the own person answers, yes or no; colleagues read who decides. Another
+  person of the same customer is alerted to the open question.
 - When the Ticket goes to another customer, the yes and the open question go, and
   the new customer cannot read them, unless the same person goes with the Ticket.
-  Undo gives them back if nothing was asked or written since, or says that the
-  customer has to be asked again.
+  Undo of the change gives them back if nothing was said or changed since.
+  Otherwise it is refused, and says that the price has to be asked again.
 - Once both have said yes, the planned day is offered from the working days.
 
 Owners see **Price OK** above the list while a price waits, and get an alert. The

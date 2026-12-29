@@ -3,6 +3,7 @@ import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { parsePlanFile, type StepState } from "../../shared/ticket-steps";
+import { fixtures } from "./identity-harness";
 import { routingFixture, setupRoutingTestClock, TOKEN } from "./ticket-routing-fixture";
 
 setupRoutingTestClock();
@@ -257,4 +258,21 @@ test("bringing a removed part back brings its reply back too", async () => {
   expect(await f.needs()).toBe(1);
   const plan = await f.t.run(ctx => ctx.db.query("ticketStepPlans").first());
   expect(plan!.asks).toHaveLength(1);
+});
+
+test("a step's question about money is answered by the Ticket's own person, and not by a colleague", async () => {
+  const f = await setup(), { t, projectId, id } = f, token = TOKEN.owner;
+  const { businessId } = await t.mutation(api.businesses.create, { token, projectId, name: "Baan Suan Clinic" });
+  const person = (await f.row()).ownerCustomerId!;
+  const som = await t.mutation(fixtures.customer, { username: "som", projectIds: [projectId] });
+  await t.run(async ({ db }) => { for (const row of [person, som.customerId]) await db.patch(row, { businessId }); await db.patch(id, { businessId }); });
+  await f.send("receipt.build", "stuck", { question: "Which reader?", choices: ["The small one, 4,500 baht", "The large one, 8,000 baht"] });
+  const answer = (ask: Id<"customerAsks">, as: string) => { f.tick(); return t.mutation(api.asks.answer, { token: as, id: ask, answers: [{ questionId: "q1", choices: ["o1"] }], requestId: crypto.randomUUID() }); };
+  await f.decide({ kind: "ask" }); await f.decide({ kind: "ask" }, "receipt");
+  const open = await f.asks(som.session), words = open.find(ask => ask.title === QUESTION)!, money = open.find(ask => ask.title === "Which reader?")!;
+  await answer(words.id, som.session);
+  await expect(answer(money.id, som.session)).rejects.toThrow("PRICE_OWN_PERSON");
+  expect(await t.query(api.asks.get, { token: som.session, id: money.id })).toMatchObject({ ownOnly: true, state: "open" });
+  await answer(money.id, TOKEN.customer);
+  expect((await f.step("receipt")).ask).toMatchObject({ state: "answered", said: "The small one, 4,500 baht" });
 });

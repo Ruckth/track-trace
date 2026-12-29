@@ -363,7 +363,7 @@ export const sendMessage = mutationOperation({
       excerpt: ticketExcerpt(more.at(-1) ?? body),
       ...(photos ? { photos } : {}),
       ...(link && !more.length ? { hasLink: true } : {}),
-      ...(actor.customerId && ctx.session.method !== "line" ? { from: actor.customerId } : {}),
+      ...(actor.customerId ? { from: actor.customerId, ...(ctx.session.method === "line" ? { inLine: true as const } : {}) } : {}),
       ...(answeredCustomerRequest ? { answeredCustomerRequest: true } : {}),
       awaitingCustomer: requestReply === true || (ticket.status === "waiting" && ticket.latestReply?.awaitingCustomer === true && !answers),
     };

@@ -18,7 +18,6 @@ import { bangkokDay } from "../shared/planned-day";
 import { sha256Hex } from "../shared/ticket-pages";
 
 type Reader = QueryCtx | MutationCtx;
-type Customer = LiveActor;
 type Answer = Doc<"lineAnswers">;
 
 /** What is typed past this says nothing more about which answer fits. */
@@ -31,14 +30,14 @@ const MISSES_KEPT = 300;
 const wordings = (answer: Answer) => ({ ...(answer.th ? { th: answer.th } : {}), ...(answer.en ? { en: answer.en } : {}) });
 
 /** The answers of a Project that its customers read. None for a Project the person may not use. */
-async function shown(ctx: Reader, actor: Customer, projectId: Id<"projects">) {
+async function shown(ctx: Reader, actor: LiveActor, projectId: Id<"projects">) {
   if (!await findUsableProject(ctx, actor, projectId)) return [];
   const rows = await ctx.db.query("lineAnswers").withIndex("by_project", q => q.eq("projectId", projectId).eq("removedAt", undefined))
     .take(ANSWER_LIMITS.kept);
   return rows.filter(row => row.inApp).sort((a, b) => a.number - b.number);
 }
 
-async function shownOne(ctx: Reader, actor: Customer, id: string) {
+async function shownOne(ctx: Reader, actor: LiveActor, id: string) {
   const answerId = ctx.db.normalizeId("lineAnswers", id), answer = answerId && await ctx.db.get(answerId);
   return answer && answer.inApp && answer.removedAt === undefined && await findUsableProject(ctx, actor, answer.projectId) ? answer : null;
 }
@@ -47,7 +46,7 @@ async function shownOne(ctx: Reader, actor: Customer, id: string) {
  * The page of an answer, when this customer may see it now: a page anyone with the link may open, or one of
  * a Ticket the customer can read. A taken back, priced, restricted or archived one is not shown.
  */
-async function pageFor(ctx: Reader, actor: Customer, answer: Answer) {
+async function pageFor(ctx: Reader, actor: LiveActor, answer: Answer) {
   // No page opens in the app without legacy access.
   if (!answer.pageId || !await hasLegacyAccess(ctx) || (await answerPage(ctx, answer.projectId, answer.pageId)).why) return null;
   const page = (await ctx.db.get(answer.pageId))!;
@@ -91,11 +90,11 @@ export const openPage = customerMutation({
   },
 });
 
-const digestOf = (scope: string, actor: Customer) =>
+const digestOf = (scope: string, actor: LiveActor) =>
   sha256Hex(new TextEncoder().encode(`${scope}:${actor.role === "customer" ? actor.customerId : ""}`));
 
 /** True the first time today that this person opens this answer. */
-async function firstToday(ctx: MutationCtx, actor: Customer, answerId: Answer["_id"]) {
+async function firstToday(ctx: MutationCtx, actor: LiveActor, answerId: Answer["_id"]) {
   const who = await digestOf(answerId, actor), day = bangkokDay(Date.now());
   const row = await ctx.db.query("guideOpens").withIndex("by_answer_who", q => q.eq("answerId", answerId).eq("who", who)).unique();
   if (!row) await ctx.db.insert("guideOpens", { answerId, who, day });

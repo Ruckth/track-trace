@@ -54,7 +54,7 @@ const en = {
   added: (time: string) => `added ${time}`,
   approve: "Approve", edit: "Edit", mute: "Mute", unmute: "Unmute", remove: "Remove", save: "Save", undo: "Undo",
   people: "Who wrote to the bot", team: "Team", teamNamed: (name: string) => `Team: ${name}`,
-  editChat: "Edit chat", displayName: "Display name override", customer: "Customer", customerOptional: "Customer (optional)", needsPerson: "The bot sends news here. Choose a person too if it should open Tickets.",
+  editChat: "Edit chat", displayName: "Display name override", customer: "Customer", customerOptional: "Customer (optional)", needsPerson: "The bot sends news here. Choose a person too if it should open Tickets.", personMoved: (name: string) => `${name} is with another customer now.`,
   // New chats
   waitingForYou: (count: number) => `Waiting for you (${count})`, newChats: "New chats",
   waitsAgain: (chat: string) => `Undo: ${chat} waits again`,
@@ -245,7 +245,7 @@ const th: typeof en = {
   added: time => `เพิ่มเมื่อ ${time}`,
   approve: "อนุมัติ", edit: "แก้ไข", mute: "พักแชต", unmute: "ใช้ต่อ", remove: "นำออก", save: "บันทึก", undo: "เลิกทำ",
   people: "คนที่เขียนถึงบอต", team: "ทีม", teamNamed: name => `ทีม: ${name}`,
-  editChat: "แก้ไขแชต", displayName: "ชื่อที่ใช้แทน", customer: "ลูกค้า", customerOptional: "ลูกค้า (ไม่บังคับ)", needsPerson: "บอตส่งข่าวที่นี่ได้ ถ้าจะให้เปิด Ticket ด้วย ต้องเลือกคน",
+  editChat: "แก้ไขแชต", displayName: "ชื่อที่ใช้แทน", customer: "ลูกค้า", customerOptional: "ลูกค้า (ไม่บังคับ)", needsPerson: "บอตส่งข่าวที่นี่ได้ ถ้าจะให้เปิด Ticket ด้วย ต้องเลือกคน", personMoved: name => `${name} อยู่กับลูกค้ารายอื่นแล้ว`,
   waitingForYou: count => `รอคุณอนุมัติ (${count})`, newChats: "แชตใหม่",
   waitsAgain: chat => `เลิกทำ: ให้ ${chat} กลับไปรออนุมัติ`,
   approveWhy: kind => `อนุมัติเพื่อให้เรื่องจาก${place(kind)}เป็น Ticket ได้`,

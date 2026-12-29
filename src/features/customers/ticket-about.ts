@@ -28,6 +28,11 @@ export function changeAbout(draft: object, part: Partial<TicketAbout>) {
   for (const listener of listeners) listener();
 }
 
+/** The window of an empty draft was closed, so the next one starts with nobody. */
+export const forgetAbout = (draft: object) => {
+  if (chosen.delete(draft)) for (const listener of listeners) listener();
+};
+
 /** What says who the Ticket is for goes with everything the draft sends itself. */
 export function withAbout<Send extends { createTicket: (args: never) => unknown }>(send: Send, draft: object): Send {
   const { customer, toldVia, kind } = aboutOf(draft);

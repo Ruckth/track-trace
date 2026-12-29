@@ -133,7 +133,7 @@ test("a signed request is scanned once and staff create and close one linked Tic
   // Whoever approves the closing sees what it ends.
   const [{ _id: ticketId }] = await f.tickets();
   const { customerId: ownerCustomerId } = await f.t.mutation(fixtures.customer, { username: "shop", projectIds: [f.projectId] });
-  await f.t.run(({ db }) => db.patch(ticketId, { ownerCustomerId }));
+  await f.t.run(async ({ db }) => { await db.patch(ticketId, { ownerCustomerId }); await db.patch(f.chatId, { ownerCustomerId }); });
   await f.t.mutation(api.asks.sendYesNo, { token: f.token, ticketId, prompt: "Does it print now?", requestId: "open-ask" });
   const [closure] = (await f.review()).drafts;
   expect(closure.target).toMatchObject({ number: "POS-0001", version: 1, unanswered: 1, stepsLeft: 0 });
@@ -500,4 +500,69 @@ test.each(["leave", "join"])("signed %s revokes draft and leased reply authority
   await expect(f.t.mutation(api.line_ai_reviews.approve, { token: f.token, draftId: second._id, decision }))
     .rejects.toThrow("LINE_AI_DRAFT_UNAVAILABLE");
   expect(await f.tickets()).toHaveLength(1);
+});
+
+/** The group belongs to Baan Suan Clinic, and Rim Nam Dental is another customer of the Project. */
+async function customers() {
+  const f = await fixture(), { t, token, projectId, chatId } = f;
+  const business = async (name: string) => (await t.mutation(api.businesses.create, { token, projectId, name })).businessId;
+  const clinic = await business("Baan Suan Clinic"), dental = await business("Rim Nam Dental"), joinedAt = now - 1_000;
+  await t.mutation(api.line.updateChat, { token, chatId, approve: false, joinedAt, notify: "own", allowCreate: true, customer: { businessId: clinic } });
+  await t.mutation(api.line.setAssistantEnabled, { chatId, token, joinedAt, enabled: true });
+  await vi.advanceTimersByTimeAsync(2);
+  const ask = async (id: string, words: string) => {
+    await f.send([f.message(id, words)]);
+    await f.runJobs(LINE_AI_FILE_WINDOW_MS + 1);
+    return (await f.review()).drafts[0];
+  };
+  /** The group's words become Ticket POS-0001, with this reply. */
+  const open = async (reply: string) => {
+    const { _id: draftId } = await ask("msg-1", "@POS Help Printer offline");
+    const { _id: replyId } = await t.mutation(api.line_ai_reviews.approve, { token, draftId, decision: { type: "create", title: "Printer offline", description: "", reply } });
+    await f.runJobs();
+    return replyId;
+  };
+  const ticket = async () => (await f.tickets())[0];
+  const give = async (businessId: typeof clinic) => { const { _id: id, version } = await ticket(); await t.mutation(api.businesses.setTicketCustomer, { token, id, customer: { businessId }, expectedVersion: version }); };
+  const restrict = async () => { const { _id: id } = await ticket(); await t.run(({ db }) => db.patch(id, { routingClassification: { restricted: true, reviewed: true } })); };
+  return { ...f, clinic, dental, ask, open, ticket, give, restrict };
+}
+type Customers = Awaited<ReturnType<typeof customers>>;
+const closedToIt: [string, (f: Customers) => Promise<void>][] = [["went to another customer", f => f.give(f.dental)], ["became Restricted", f => f.restrict()]];
+
+test.each(closedToIt)("an older suggestion neither names nor closes a Ticket that %s", async (_name, change) => {
+  const f = await customers(), { t, token } = f;
+  await f.open("We opened Ticket {ticket}.");
+  fake.scan.mockResolvedValueOnce({ ...suggestion, intent: "close", title: null, description: null, ticketNumber: "POS-0001" });
+  const closure = await f.ask("msg-2", "@POS Help POS-0001 is fixed");
+  expect(closure.target).toMatchObject({ number: "POS-0001" });
+  fake.push.mockClear();
+  await change(f);
+  expect((await f.review()).drafts[0].target ?? null).toBeNull();
+  await expect(t.mutation(api.line_ai_reviews.approve, { token, draftId: closure._id, decision: { type: "close", ticketVersion: (await f.ticket()).version, reply: closure.replies.close } })).rejects.toThrow("LINE_AI_TICKET_NOT_LINKED");
+  await f.runJobs();
+  expect([(await f.ticket()).status, fake.push.mock.calls]).toEqual(["new", []]);
+});
+
+test.each(closedToIt)("a held reply is not sent again about a Ticket that %s", async (_name, change) => {
+  const f = await customers(), { t, token } = f;
+  fake.push.mockResolvedValueOnce("unknown");
+  const replyId = await f.open("{ticket}: your safe opens on Friday.");
+  expect((await f.review()).replies[0]).toMatchObject({ state: "unknown", canRetry: true });
+  fake.push.mockClear();
+  await change(f);
+  expect((await f.review()).replies[0]).toMatchObject({ canRetry: false });
+  await t.mutation(api.line_ai_reviews.retryReply, { token, replyId }).catch(() => undefined);
+  await f.runJobs();
+  expect(fake.push).not.toHaveBeenCalled();
+});
+
+test("a reply that waits its turn is not sent once the Ticket is another customer's", async () => {
+  const f = await customers(), { t, token } = f;
+  const { _id: draftId } = await f.ask("msg-1", "@POS Help Printer offline");
+  fake.push.mockClear();
+  await t.mutation(api.line_ai_reviews.approve, { token, draftId, decision: { type: "create", title: "Printer offline", description: "", reply: "{ticket}: your safe opens on Friday." } });
+  await f.give(f.dental);
+  await f.runJobs();
+  expect(fake.push).not.toHaveBeenCalled();
 });

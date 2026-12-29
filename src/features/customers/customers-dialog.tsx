@@ -21,9 +21,9 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
 import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
-import { CUSTOMERS_LIMIT } from "../../../shared/customers";
+import { businessNameKey, CUSTOMERS_LIMIT } from "../../../shared/customers";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { useCustomer, useCustomerActions, useCustomerLatest, useCustomers, usePeopleActions, type CustomerPage } from "./adapters/customers";
+import { useCustomer, useCustomerActions, useCustomerLatest, useCustomersWithEverybody, usePeopleActions, type CustomerPage, type CustomerRow } from "./adapters/customers";
 import { findCustomers } from "./customer-picker";
 import { useCustomersCopy } from "./customers-copy";
 import { InvitePerson, PendingInvitations } from "./invite-person";
@@ -71,7 +71,7 @@ export function CustomersDialog({ project, owner, first, close, showTickets, ope
 function CustomerList({ project, owner, show }: Going & { show: (businessId: string) => void }) {
   const { t } = useI18n();
   const s = useStaffCopy(), copy = useCustomersCopy();
-  const list = useCustomers(project._id), customers = list?.customers;
+  const list = useCustomersWithEverybody(project._id), customers = list?.customers;
   const people = usePeopleActions(project._id, owner);
   const { create } = useCustomerActions();
   const [typed, setTyped] = useState("");
@@ -79,6 +79,9 @@ function CustomerList({ project, owner, show }: Going & { show: (businessId: str
   // An empty Project starts with the invitation.
   const adding = chosen === undefined && owner && customers?.length === 0 ? "invite" : chosen;
   const toggle = (part: "invite" | "name") => setChosen(adding === part ? null : part);
+  const key = businessNameKey(typed);
+  /** A username is shown where it is what was looked for. */
+  const nameIn = ({ name, username, disabled }: CustomerRow["people"][number]) => [name, key && !businessNameKey(name).includes(key) && username?.includes(key) && username, disabled && `(${t("statusDisabled")})`].filter(Boolean).join(" ");
   const nameOf = (id?: string) => customers?.find(item => item.businessId === id)?.name;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-1.5">
@@ -93,7 +96,7 @@ function CustomerList({ project, owner, show }: Going & { show: (businessId: str
       {findCustomers(customers, typed).map(item => <li key={item.businessId}>
         <button type="button" id={`customer-${item.businessId}`} className={row} onClick={() => show(item.businessId)}>
           <span className="min-w-0 flex-1 truncate"><span className="font-medium">{item.name}</span>
-            {item.people.length > 0 && <span className="text-muted-foreground"> {item.people.map(person => person.name).join(", ")}</span>}</span>
+            {item.people.length > 0 && <span className="text-muted-foreground"> {item.people.map(nameIn).join(", ")}</span>}</span>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{copy.openTickets(item.open)}</span>
           <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
         </button>

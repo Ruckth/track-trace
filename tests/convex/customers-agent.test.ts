@@ -76,6 +76,32 @@ test("a name that is not clear changes nothing and lists the near ones", async (
   expect([after.businesses, after.links]).toEqual([before.businesses, before.links]);
 });
 
+test("a name that stands for two customers is not clear, whether as their own name or as a person's", async () => {
+  const f = await fixture();
+  // One customer is called like a person of another.
+  const cafe = await f.business("Nok");
+  const both = refused("CUSTOMER_UNCLEAR", expect.stringMatching(new RegExp(`(?=.*"Nok" \\(${cafe}\\))(?=.*"nok" of "Baan Suan Clinic" \\(${f.nok.id}\\))`)));
+  const { ref, id } = await f.make("Rim Nam Dental"), before = await f.stored();
+  await expect(f.make("Nok")).rejects.toMatchObject(both);
+  await expect(f.make("  nOK ")).rejects.toMatchObject(both);
+  await expect(f.find({ customer: "Nok" })).rejects.toMatchObject(both);
+  await expect(f.change({ refs: [ref], customer: "Nok" })).rejects.toMatchObject(both);
+  expect(await f.stored()).toEqual(before);
+  // The ids it printed say which one.
+  expect((await f.ticket((await f.make(cafe)).id)).businessId).toBe(cafe);
+  expect((await f.ticket((await f.make(f.nok.id)).id)).businessId).toBe(f.clinic);
+  expect((await f.ticket(id)).businessId).toBe(f.dental);
+
+  // A customer that is called like its own person, as each one was made for one, is that customer.
+  const alone = await f.person("cafe");
+  const { businessId } = (await f.t.run(({ db }) => db.get(alone.id)))!;
+  expect(await f.ticket((await f.make("cafe")).id)).toMatchObject({ businessId });
+  // Moved away before anything was there, their name leads to the customer they are of now.
+  const moved = await f.person("may");
+  await f.t.mutation(api.businesses.movePerson, { token: f.owner, projectId: f.projectId, personId: moved.id, to: { businessId: f.clinic }, bring: false });
+  expect(await f.ticket((await f.make("may")).id)).toMatchObject({ businessId: f.clinic, ownerCustomerId: moved.id });
+});
+
 test("a comma in the name may be left out, as lists print it", async () => {
   const f = await fixture();
   const company = await f.business("Café Nine Co., Ltd.");

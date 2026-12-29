@@ -7,6 +7,7 @@ import { customerQueueGroup, ticketStatus } from "../schema";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { chatLink, lineTalkOn } from "./line_news";
 import { queryOperation } from "./operation";
+import { openAsksFor } from "./ask_price";
 import { customerReader, replyReader } from "./businesses";
 import { parseSearch } from "../../shared/search-pieces";
 import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
@@ -85,9 +86,9 @@ function summaryReader(ctx: QueryCtx & Reader) {
   const { role } = ctx.actor, tagsOf = ticketTagResolver(ctx), customerOf = customerReader(ctx, true), replyOf = replyReader(ctx);
   return async (row: Doc<"tickets">) => {
     const [tags, steps, linked, cover, customer, reply] = await Promise.all([
-      tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row.latestReply),
+      tagsOf(row), stepSummary(ctx, row, role), lineLinked(ctx, row, role), ticketCover(ctx, row), customerOf(row), replyOf(row),
     ]);
-    return { ...ticketSummary({ ...row, latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer };
+    return { ...ticketSummary({ ...row, openAsks: openAsksFor(ctx.actor, row), latestReply: undefined, ...reply }, tags, role, steps, linked), ...cover, ...customer };
   };
 }
 
@@ -139,8 +140,8 @@ export async function ticketDetail(ctx: Pick<QueryCtx, "db"> & Reader, row: Doc<
     ...kindFields(row, role),
     // Closed after the customer's no, so no screen calls it fixed.
     ...(declinedClose(row) ? { declined: true as const } : {}),
-    ...await replyReader(ctx)(row.latestReply),
-    ...(row.openAsks ? { openAsks: row.openAsks } : {}),
+    ...await replyReader(ctx)(row),
+    ...(row.openAsks ? { openAsks: openAsksFor(ctx.actor, row) } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
     ...(row.filesMissed ? { filesMissed: row.filesMissed } : {}),
     ...(role === "staff" && row.urgencyScore !== undefined ? { urgencyScore: row.urgencyScore } : {}),
