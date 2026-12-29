@@ -211,6 +211,8 @@ test("Photos whose arrival is not known go again as exactly the same request, al
   assert.deepEqual([outbox.getSnapshot()[0].error, outbox.getSnapshot()[0].refused], ["UPLOAD_WRITE_UNKNOWN", undefined]);
   void outbox.retry("photo-a", { version: 9, request: null });
   await settled();
+  outbox.takeBack("photo-a", () => assert.fail("the first try may have arrived"));
+  assert.equal(outbox.getSnapshot().length, 1);
   files.running[1].arrive();
   await settled();
   assert.deepEqual(calls[2].args, calls[0].args);

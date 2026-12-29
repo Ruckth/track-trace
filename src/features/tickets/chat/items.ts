@@ -18,6 +18,8 @@ export type Entry = {
   failed?: Outgoing;
   /** Its photos are on their way. */
   upload?: Outgoing["upload"];
+  /** They go a second time, and the first may have arrived. */
+  again?: boolean;
 };
 export type ChatItem =
   /** `first` shows who, `last` shows when. */

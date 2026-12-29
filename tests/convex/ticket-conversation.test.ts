@@ -288,6 +288,10 @@ test("a customer's photos arrive although the Ticket changed while they were upl
   expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ role: "customer", awaitingCustomer: true, photos: 1 });
   expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).not.toHaveProperty("answeredCustomerRequest");
   await expect(t.mutation(api.conversations.send, { token: alice, id, body: "Just words", requestId: "words-meanwhile" })).rejects.toThrow("VERSION_CONFLICT");
+  // Also after the turn was worked out anew, here because another question was taken back.
+  const other = await t.mutation(api.asks.sendYesNo, { token: staff, ticketId: id, prompt: "Are you open today?", requestId: "other" });
+  await t.mutation(api.asks.withdraw, { token: staff, id: other.id });
+  expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ role: "customer", awaitingCustomer: true, photos: 1 });
   await t.mutation(api.conversations.send, { token: alice, id, body: "Counter 2", requestId: "the-answer", answeringRequest: true, answerRequest: newest, expectedVersion: await version() });
   expect((await t.run(ctx => ctx.db.get(id)))!.latestReply).toMatchObject({ awaitingCustomer: false, answeredCustomerRequest: true });
 });

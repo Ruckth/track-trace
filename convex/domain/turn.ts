@@ -43,7 +43,7 @@ async function turnFlags(ctx: Ctx, ticketId: Id<"tickets">, asks: Ask[], undoing
   const [start, request, customerMessage] = await Promise.all([
     waitingStart(ctx, ticketId, undoing), latestStaffRequest(ctx, ticketId),
     ctx.db.query("ticketMessages").withIndex("by_ticket_role_request_reply", q =>
-      q.eq("ticketId", ticketId).eq("role", "customer")).order("desc").first(),
+      q.eq("ticketId", ticketId).eq("role", "customer")).order("desc").filter(q => q.neq(q.field("late"), true)).first(),
   ]);
   // Rows written by one mutation share its clock, so messages compare with the event's own creation time.
   const since = start?._creationTime ?? 0;
