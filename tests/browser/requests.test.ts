@@ -119,6 +119,9 @@ async function flow(size: "computer" | "phone", language: Language, look: "light
     assert.equal(started.status, "in_progress");
     assert.ok(started.plannedFor);
     await shot(page, `request-${size}-${language}-started`);
+    // A new price takes the yes away, and the fourth mark says that work had begun.
+    await convex.mutation(api.quotes.write, { token: owner, id, baht: 12_600, days: 5, gets: "A list of sales by day", expectedVersion: (await read()).version });
+    await panel.getByText(staffWords.startedEarly, { exact: true }).waitFor();
     await button(copy(language, "detailHistory")).click();
     await page.getByText(quoteHistoryCopy[language].yes).first().waitFor();
     await page.getByText(/฿12,500/).first().scrollIntoViewIfNeeded();

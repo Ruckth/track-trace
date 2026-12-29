@@ -11,19 +11,31 @@ Undo, and filter the list by it. A Ticket from LINE starts without a kind.
 | --- | --- | --- |
 | Price and days | Staff or an agent | Price in baht (0 is "Free"), working days, one line on what the customer gets |
 | Owner's OK | An Owner | **OK**, or **Change** with a line. An Owner who writes the price in the app has said OK with it. The Ticket's own person is then asked |
-| Customer's yes | The Ticket's own person | **Yes** or **No**, on the question or on a priced page sent since the price was written |
+| Customer's yes | The Ticket's own person | **Yes** or **No**, on the Request's own question only. A yes on a [priced page](line-bots.md#pictures-guides-and-prices) does not count: the page can name another price |
 | Work starts | Staff | **Start work** |
 
 - Until both have said yes, a move to *in progress* is refused and the screen says
   what is missing. Approving a step plan still approves it and leaves the status.
   Reopening a resolved Request, a customer's "not fixed" and Undo are not held.
 - An Owner can **go on without** them, with a reason that stays in the history.
+- Once a price is written and not yet agreed by both, only an Owner turns the
+  Request into a Problem, and only in the app. Before that any staff member can.
+- A Ticket that becomes a Request while in progress keeps its status, and the
+  fourth mark says that work started before the yes.
 - A changed price needs both again, and the earlier question is taken back.
+- Undo of a price step gives back the question that was open.
 - After a no, staff choose: **Close this Request** with the reason as the closing
-  line, or **New price**. A closed one asks no "Is it fixed?", is not told to LINE
-  as fixed and is left out of the monthly report's fixes.
+  line, or **New price**. A closed one is nowhere called fixed: it asks no "Is it
+  fixed?", customers read "Not going ahead", LINE's lists and story leave it out
+  or say so, and fixed counts and the monthly report skip it. An Owner going on
+  without, or a later yes, ends that (`declined` in `shared/request.ts`).
 - With no person of the customer on the Ticket, choose one, then **Ask the customer**.
-  Colleagues can say no; only the own person says yes, as for [priced pages](line-bots.md#pictures-guides-and-prices).
+  Colleagues can say no; only the own person says yes. Another person of the same
+  customer is alerted to the open question.
+- When the Ticket goes to another customer, the yes and the open question go, and
+  the new customer cannot read them, unless the same person goes with the Ticket.
+  Undo gives them back if nothing was asked or written since, or says that the
+  customer has to be asked again.
 - Once both have said yes, the planned day is offered from the working days.
 
 Owners see **Price OK** above the list while a price waits, and get an alert. The
