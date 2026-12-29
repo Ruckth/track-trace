@@ -25,7 +25,8 @@ const STAFF_WORKSPACE_BYTES = 106_250;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
-const OPEN_ISSUE_BYTES = 59_350;
+// A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
+const OPEN_ISSUE_BYTES = 59_650;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();
