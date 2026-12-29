@@ -73,6 +73,8 @@ test("news and versions: a close picks the version, news starts from it, and the
   const f = await project();
   await convex.mutation(api.versions.add, { token: staffToken, projectId: f.projectId, name: "26.12.02", day: Date.now() - 86_400_000, note: "Printing" });
   const words = staffCopy.en;
+  const empty = `Café Nine ${f.key}`;
+  await convex.mutation(api.businesses.create, { token: staffToken, projectId: f.projectId, name: empty });
   const desk = await staff("en");
   try {
     const { page } = desk;
@@ -118,11 +120,21 @@ test("news and versions: a close picks the version, news starts from it, and the
         await sheet.getByRole("button", { name: t.removePicture, exact: true }).waitFor();
       }
       await sheet.getByRole("button", { name: t.chosen, exact: true }).click();
-      await sheet.getByRole("checkbox", { name: "Alice" }).waitFor();
+      const search = sheet.getByRole("combobox", { name: t.who, exact: true });
+      // By a person's name too. A customer with nobody who signs in can be chosen, and says so.
+      // An earlier test may have put Alice with another customer, whose name then stands here.
+      const { customers } = await convex.query(api.businesses.list, { token: seed.sessions[0], projectId: f.projectId });
+      const hers = customers.find(customer => customer.people.some(person => person.name === "Alice"))!.name;
+      for (const [typed, chosen] of [["Alice", hers], [empty, empty]]) {
+        await search.fill(typed);
+        await page.getByRole("option", { name: typed }).click();
+        await sheet.getByRole("button", { name: t.removeCustomer(chosen), exact: true }).waitFor();
+      }
+      await sheet.getByText(t.nobodyReads, { exact: true }).waitFor();
+      await sheet.getByText(t.chosenCount(2), { exact: true }).waitFor();
       await shots(page, `news-form-${language}`);
       await expectAccessible(page, "news form");
       if (language === "en") {
-        await sheet.getByRole("button", { name: t.everybody, exact: true }).click();
         await sheet.getByRole("button", { name: t.send, exact: true }).click();
         await tool.getByRole("button", { name: t.takeBack, exact: true }).waitFor({ timeout: 30_000 });
         await shots(page, "news-page-sent");
