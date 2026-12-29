@@ -56,6 +56,7 @@ import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
+const ReadyAnswersDialog = lazy(() => import("@/features/line/ready-answers-dialog").then(module => ({ default: module.ReadyAnswersDialog })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
@@ -510,6 +511,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </Suspense>}
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
+    {tool === "answers" && project && <Suspense><ReadyAnswersDialog project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "members" && project && <ProjectMembersDialog project={project} owner={owner} open onOpenChange={() => setTool(null)} />}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
