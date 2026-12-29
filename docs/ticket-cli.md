@@ -146,19 +146,25 @@ to `find` and `update`. A server that does not have these functions yet answers
 
 `./ticket today` prints the groups of the app's **Today** view. A Ticket is in the
 first group it fits: customer wrote, due today or late, nobody has it, quiet for 3
-workdays, waiting for their check over 3 workdays. Without `--team` it is yours, and
-for the intake team also what nobody has. With `--team` it is everybody's, with how
-many each person has open and since when. With several Projects, name one with
-`--project`. A number with `+` means that the group was cut off at what one read may
-look at.
+workdays, waiting for their check over 3 workdays. A Ticket with a planned day that
+is still to come is not quiet; one that waits for the customer is, so that somebody
+asks again. A reply from a colleague marked as Team in the LINE group counts as the
+team answering. What the team writes there without replying to the bot is not saved,
+so the app cannot know about it. Without `--team` it is yours, and for the intake
+team also what nobody has. With `--team` it is everybody's, with how many each
+person has open and since when. With several Projects, name one with `--project`.
+A number with `+` means that there are more than were read.
 
 The app's lists are sorted and filtered by the server over all Tickets of the Project:
-most urgent first, then longest waiting. They rely on `queueKey` and `doneAt`, which
-every change writes. **Rows from before:** after the deploy, run
-`ticket_queue:backfill '{}'` once with the deployment's operator (locally:
-`pnpm convex:local run ticket_queue:backfill '{}'`). It goes on by itself in small
-steps and can be run again. Until then an older Ticket is missing from the Queue, the
-urgency order and Today.
+most urgent first, then longest waiting.
+
+**Rows from before.** Run `ticket_queue:backfill '{}'` once with the deployment's
+operator (locally: `pnpm convex:local run ticket_queue:backfill '{}'`), **straight
+after the server is updated and before the app goes out**, with the other two:
+[`businesses:backfill`](identity.md#rows-from-before) and
+[`ticket_search:backfill`](ticket-explorer.md). Until it has run, an older Ticket is
+missing from the Queue, the urgency order and Today, and Team counts nobody's. It
+goes on by itself in small steps and can be run again.
 
 ## Whom a Ticket is for
 

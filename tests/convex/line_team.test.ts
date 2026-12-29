@@ -114,6 +114,16 @@ test("a team reply answers no question, keeps the Ticket waiting and counts as t
   expect(await heard()).toBeGreaterThan(before);
 });
 
+test("Customer wrote in Today ends when a colleague marked as Team answers in the group", async () => {
+  const f = await marked();
+  const lane = async () => (await f.ticket(f.id)).todayLane;
+  const about = await f.news(f.id);
+  await f.reply("Usom", about, "Still offline");
+  expect(await lane()).toMatch(/^wrote/);
+  await f.reply(BOY, about, "Looking now");
+  expect(await lane()).not.toMatch(/^wrote/);
+});
+
 test("the same delivery twice writes once, and words withdrawn before the bot acts are not used", async () => {
   const f = await marked();
   await f.reply(BOY, f.about, "Once only", { event: "again", message: "once" });

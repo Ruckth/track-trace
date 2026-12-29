@@ -153,6 +153,8 @@ before the app goes out**. Until it has run, the Customers window is empty, and 
 place where the Owner disables somebody or turns them on again. Everything customers do works
 the same before, during and after it.
 
+[`ticket_queue:backfill`](ticket-cli.md#today-and-the-lists) runs at the same moment.
+
 It makes one customer for each person, named after them, and sets it on their Tickets, LINE
 chats and reports. It goes on by itself in small steps and can be run again. The person gets
 their customer in the same transaction that finds nothing of theirs left, so nothing opens or
