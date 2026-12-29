@@ -85,9 +85,21 @@ test("customers: staff say who a new Ticket is for, filter by it, and take a cha
     const form = page.getByRole("dialog");
     await form.locator("#title").fill("Till prints twice");
     const forWhom = form.getByRole("combobox", { name: c.forWhom, exact: true });
+    const marked = page.locator('[role="option"][data-highlighted]').filter({ hasText: f.clinic.name });
     await forWhom.focus();
+    // Enter here never sends the Ticket: it would go without the customer somebody was about to choose.
+    await page.keyboard.press("Enter");
     await page.keyboard.type("nok");
-    await page.getByRole("option", { name: new RegExp(`^${f.clinic.name}`) }).waitFor();
+    await marked.waitFor();
+    // The pointer passes over the list and leaves it, so no name is marked.
+    await marked.hover();
+    await form.locator("#title").hover();
+    await page.locator('[role="option"][data-highlighted]').waitFor({ state: "detached" });
+    await page.keyboard.press("Enter");
+    assert.equal(await forWhom.getAttribute("aria-expanded"), "true");
+    assert.equal(await form.locator("#title").isEnabled(), true);
+    await page.keyboard.press("ArrowDown");
+    await marked.waitFor();
     await page.keyboard.press("Enter");
     assert.equal(await forWhom.inputValue(), f.clinic.name);
     const person = form.getByLabel(c.person, { exact: true });
