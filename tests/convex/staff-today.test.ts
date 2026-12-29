@@ -132,6 +132,37 @@ test("each Ticket of Today is in the first group it fits", async () => {
   expect((await f.needs("me")).team).toBeUndefined();
 });
 
+test("a price that waits is the Owner's own group, and a Ticket like any other for the team", async () => {
+  const f = await fixture();
+  const request = (okWaits: number) => ({ kind: "request" as const, okWaits });
+  // Due today, nobody's, and somebody's quiet one; the price of the last has waited longest.
+  const [due] = await f.insert(1, () => ({ ...request(3), plannedFor: today, assigneeStaffId: f.me.staffId }));
+  const [free] = await f.insert(1, () => ({ ...request(2), updatedAt: longAgo }));
+  const [quiet] = await f.insert(1, () => ({ ...request(1), assigneeStaffId: f.me.staffId, updatedAt: longAgo }));
+  const shown = async (who: "me" | "team", token = f.staff) => (await f.needs(who, token)).groups.map(group => [group.id, group.rows.map(row => row._id)]);
+  expect(await shown("team")).toEqual([["price", [quiet, free, due]]]);
+  expect(await shown("me")).toEqual([["price", [quiet, free, due]]]);
+  // The same person as staff, not an Owner: no price group, and each stands where any Ticket would.
+  await f.t.run(ctx => ctx.db.patch(f.me.staffId as Id<"staff">, { role: "staff" }));
+  expect(await shown("team")).toEqual([["due", [due]], ["nobody", [free]], ["quiet", [quiet]]]);
+});
+
+test("several at once and ./ticket update do not start a Request that may not start, and name it", async () => {
+  const f = await fixture();
+  const [plain] = await f.insert(1);
+  const [request] = await f.insert(1, () => ({ kind: "request" as const }));
+  const row = await f.t.run(ctx => ctx.db.get(request));
+  const refusal = { data: { code: "PRICE_NOT_AGREED", ref: `TST-${String(row!.ticketNumber).padStart(4, "0")}` } };
+  await expect(f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen([plain, request]), status: "in_progress" })).rejects.toMatchObject(refusal);
+  await expect(f.t.mutation(api.agent.change, { token: f.staff, refs: [refusal.data.ref], status: "in_progress" }))
+    .rejects.toMatchObject({ data: { code: "PRICE_NOT_AGREED" } });
+  expect(await f.t.run(async ctx => [(await ctx.db.get(plain))!.status, (await ctx.db.get(request))!.status])).toEqual(["new", "new"]);
+  // Other changes and their Undo pass, and Undo gives back only what was there.
+  const changed = await f.t.mutation(api.tickets.changeMany, { token: f.staff, tickets: await f.seen([request]), status: "acknowledged" });
+  await f.t.mutation(api.tickets.undoMany, { undo: changed.undo, token: f.staff });
+  expect((await f.t.run(ctx => ctx.db.get(request)))!.status).toBe("new");
+});
+
 test("the numbers stay right after assign, resolve, undo, archive and restore, also two at once", async () => {
   const f = await fixture();
   const ids = await f.insert(4);

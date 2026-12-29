@@ -62,10 +62,10 @@ type CustomerAlert = { kind: "ask" | "reminder"; askId: Id<"customerAsks"> } /**
  * keeps when the first of them was written. The LINE chat the Ticket came from
  * hears of it as well. `only`: of the people it would go to, these.
  */
-export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">, alert: CustomerAlert, only?: Id<"customers">[]) {
+export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets">, alert: CustomerAlert, only?: Id<"customers">[], /** The LINE chat has had this news. */ { appOnly = false } = {}) {
   if (!hasCustomer(ticket)) return;
   if (alert.kind === "reply") { if (!alert.inChat) await queueLineNews(ctx, ticket, alert); }
-  else await queueLineNews(ctx, ticket, { kind: alert.kind, ask: (await ctx.db.get(alert.askId))! });
+  else if (!appOnly) await queueLineNews(ctx, ticket, { kind: alert.kind, ask: (await ctx.db.get(alert.askId))! });
   const members = (await alertedPeople(ctx, ticket)).filter(member => !only || only.includes(member.customerId));
   if (!members.length) return;
   const project = await activeDeploymentProject(ctx, ticket.projectId), epoch = epochStamp(await inboxEpoch(ctx));
@@ -88,6 +88,12 @@ export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets
 
 /** Items of one Ticket that are looked through, newest first. One piece of news is an item for each person it went to. */
 const RECENT = 400;
+
+/** Whether this person has an item about this ask, read or not. */
+export async function hasAskAlert(ctx: Reader, ticketId: Id<"tickets">, askId: Id<"customerAsks">, customerId: Id<"customers">) {
+  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(RECENT);
+  return items.some(item => item.askId === askId && item.customerId === customerId);
+}
 
 /** The unread items about these asks, of everybody who has one. */
 export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {

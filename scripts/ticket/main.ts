@@ -24,15 +24,15 @@ const OTHER_COMMANDS = [
   ["attach <TICKET> --image <path|url> --expected-version <n>", "Add images to an existing Ticket."],
   ["study \"<question>\" [--since 24h]  |  study show", "A cheap sub agent reads 20 or more Tickets for you. See help study."],
   ["steps <TICKET> [target=state...] [--open] [--plan <steps.json>] [--say <text>] [--ask <question>]", "Read, plan or update the steps of a big Ticket. Prints JSON."],
-  ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Questions for the customer and their answers. Prints JSON. Send only when the user asked for it."],
-  ["page new result <folder>  |  page check <file.json>", "Make a template page: an example to change, then pictures from the local app, every mistake at once, and one sheet to look at. See .agents/skills/ticket-page."],
-  ["page names <address> [--tap <button:Name>]...", "The names on a screen of the local app, ready to copy into a content file."],
-  ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A template (.json) starts with staff only. --replace <id> puts it under the link of an older page; --retake looks at every screen again first."],
-  ["page get <TICKET> --page <id> --out <folder>", "Write a published template page back into a folder, to change and publish again."],
-  ["page share <TICKET> --page <id> --with customer|link|staff", "Choose who can open a template page. The customer gets a message at once; staff takes the page back."],
+  ["ask <TICKET> <questions.json> [--send] [--needed-by <date>]  |  answers <TICKET>", "Customer questions and answers. Prints JSON. Send only when the user asked."],
+  ["page new result <folder>  |  page check <file.json>", "Make a template page: an example, then pictures from the local app, all mistakes and one sheet. See .agents/skills/ticket-page."],
+  ["page names <address> [--tap <button:Name>]...", "Names on a local app screen, to copy into a content file."],
+  ["page publish <TICKET> <file.json|html|folder>", "Publish a page on a Ticket. A .json template starts staff only. --replace <id> keeps an older page's link; --retake takes the screens again."],
+  ["page get <TICKET> --page <id> --out <folder>", "Save a published template page to a folder to change it."],
+  ["page share <TICKET> --page <id> --with customer|link|staff", "Choose who opens a template page. A customer is messaged at once; staff takes it back."],
   ["page list <TICKET>  |  page revoke <TICKET> --page <id>", "List or withdraw published pages."],
   ["run <file.mjs|->", "Run JavaScript with `tt`, the SDK client, for loops and joins in one call."],
-  ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits up to 5 minutes for a person."],
+  ["login | whoami | logout", "Staff session in the macOS Keychain. Login opens the browser and waits 5 minutes for a person."],
 ] as const;
 /** Earlier spellings that still work. */
 const ALIASES: Record<string, { name: string; add?: string[] }> = {

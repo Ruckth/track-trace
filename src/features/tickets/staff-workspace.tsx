@@ -73,6 +73,7 @@ const TodayView = lazyWithPreload(() => import("./today-view").then(module => mo
 const TickBar = lazy(() => import("./tick-bar").then(module => ({ default: module.TickBar })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
+const KindFilterField = lazy(() => import("@/features/quotes/staff-list").then(module => ({ default: module.KindFilterField })));
 const Customers = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomersDialog })));
 const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
 const CustomerInList = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerInList })));
@@ -169,7 +170,14 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+    const { needs } = shown;
+    if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
+      const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
+      void import("@/features/quotes/staff-list").then(module => module.startBlocked(reference, needs, language,
+        nav.ticket === shown._id ? undefined : () => onSelect(shown._id)));
+      return null;
+    }
     let item: typeof shown;
     const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none.
@@ -506,6 +514,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 {!single && !onToday && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
                     <Suspense fallback={<div className="h-14" />}><CustomerFilter projectId={project._id} value={customer} onChange={chooseCustomer} /></Suspense>
+                    <Suspense fallback={<div className="h-14" />}><KindFilterField value={rules.kind} onChange={rules.setKind} /></Suspense>
                     {!showArchived && <>
                       {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
@@ -545,7 +554,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}`, onOrder: orderChanged,
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${rules.kind ?? ""}`, onOrder: orderChanged,
                 onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, stopped: data.stopped, need: data.need, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 arrivals, onArrivalsAfter: setArrivalsAfter, sort: tableSort, onSort: setTableSort, ticks,

@@ -129,8 +129,8 @@ export const pageMessages = queryOperation({
       const key = await keyName?.(row.authorSessionId);
       const line: Partial<LineWriter> = await lineWriter?.(row.authorSessionId) ?? {};
       const quoted = row.inReplyTo ? await ctx.db.get(row.inReplyTo) : null;
-      const ask = row.askId && await messageAsk(ctx, ticket._id, row.askId, ctx.actor.role);
-      const quotedAsk = quoted?.askId && await messageAsk(ctx, ticket._id, quoted.askId, ctx.actor.role);
+      const ask = row.askId && await messageAsk(ctx, ticket, row.askId, ctx.actor.role);
+      const quotedAsk = quoted?.askId && await messageAsk(ctx, ticket, quoted.askId, ctx.actor.role);
       const hidden = (value: typeof ask) => ctx.actor.role === "customer" && value?.state === "withdrawn";
       const quote = quoted && quoted.ticketId === ticket._id ? {
         id: quoted._id, role: quoted.role, body: hidden(quotedAsk) ? "" : ticketExcerpt(quoted.body, QUOTE_EXCERPT),

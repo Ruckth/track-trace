@@ -42,6 +42,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
     : item.kind === "cannot_work" ? nudgeCopy.cannotWork
     : item.kind === "untaken" || item.kind === "untaken_owner" ? nudgeCopy.untaken
     : item.kind === "reports_ready" ? nudgeCopy.sendReports
+    : item.kind === "price_ok" ? nudgeCopy.priceOk : item.kind === "price_change" ? nudgeCopy.priceChange
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
   const reason = (item: Item) => item.category === "nudge" ? nudge(item) : item.category === "mention" ? nudgeCopy.mention : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"

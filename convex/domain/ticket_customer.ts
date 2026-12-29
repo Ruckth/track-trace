@@ -11,6 +11,8 @@ import { audit } from "./identity";
 import { chatLink } from "./line_news";
 import { mutationOperation } from "./operation";
 import { requireWritableTicket } from "./operations";
+import { priceReturns, reopenPrice, takeBackPrice, type StaffWrite } from "./asks";
+import { hasAskAlert, recordCustomerAlert } from "./inbox";
 import { othersSaid, saidSince } from "./ticket_said";
 import { applyTicketChange } from "./tickets";
 
@@ -53,16 +55,34 @@ async function groupIsOf(ctx: QueryCtx, ticketId: Id<"tickets">, businessId: Id<
 }
 
 type Change = Pick<Parameters<typeof applyTicketChange>[1], "expectedVersion" | "action" | "author" | "sourceEventId">;
-async function putCustomer(ctx: MutationCtx, doc: Ticket, next: Who, change: Change) {
+async function putCustomer(ctx: MutationCtx, doc: Ticket, next: Who, change: Change, restored?: Ticket["quote"]) {
   if (hasCustomer(doc) && !hasCustomer(next) && !await mayHaveNobody(ctx, doc)) throw new Error("TICKET_NEEDS_CUSTOMER");
+  // Another customer's yes or no says nothing for this one, unless the same person goes with the Ticket.
+  const another = doc.businessId !== next.businessId && !(doc.ownerCustomerId && doc.ownerCustomerId === next.ownerCustomerId);
+  const { askId, yes, no, ...quote } = doc.quote ?? {};
+  const taken = another && !!(askId || yes || no);
   const result = await applyTicketChange(ctx, {
     doc, ...change, now: Date.now(),
-    changes: { businessId: next.businessId, ownerCustomerId: next.ownerCustomerId, writers: await writersAfter(ctx, doc, next) },
+    changes: { businessId: next.businessId, ownerCustomerId: next.ownerCustomerId, writers: await writersAfter(ctx, doc, next), ...(restored ? { quote: restored } : taken ? { quote } : {}) },
   });
   if (doc.ownerCustomerId !== next.ownerCustomerId) await keepWriters(ctx, doc);
   // Anybody with the address can open the pictures its LINE group was shown. Only a group of the customer it has now keeps them.
   if (doc.businessId !== next.businessId && !await groupIsOf(ctx, doc._id, next.businessId)) await takeBackTicket(ctx, doc._id, 100);
   return result;
+}
+
+/** A question the change took off the Ticket was for somebody else: it is withdrawn, or its answer locked. */
+async function takeBackGone(ctx: StaffWrite, before: Ticket) {
+  const asked = before.quote?.askId;
+  if (asked && (await ctx.db.get(before._id))!.quote?.askId !== asked) await takeBackPrice(ctx, before._id, asked);
+}
+
+/** Another person of the same customer is asked to say yes now, so they hear of the open price question, once. */
+async function tellNewPerson(ctx: StaffWrite, before: Ticket) {
+  const ticket = (await ctx.db.get(before._id))!, person = ticket.ownerCustomerId, askId = ticket.quote?.askId;
+  if (!askId || !person || person === before.ownerCustomerId || ticket.businessId !== before.businessId) return;
+  if ((await ctx.db.get(askId))?.state !== "open" || await hasAskAlert(ctx, ticket._id, askId, person)) return;
+  await recordCustomerAlert(ctx, ticket, { kind: "ask", askId }, [person], { appOnly: true });
 }
 
 /** Says who a Ticket is for, or that it is for nobody. Whoever could read it before can not from the next read on. */
@@ -75,9 +95,12 @@ export const setTicketCustomer = mutationOperation({
     const next = args.customer ? await chosenCustomer(ctx, doc.projectId, args.customer) : {};
     if (sameWho(doc, next)) return { eventId: null, version };
     if (next.businessId) await linkBusiness(ctx, doc.projectId, next.businessId);
-    return await putCustomer(ctx, doc, next, {
+    const changed = await putCustomer(ctx, doc, next, {
       expectedVersion: args.expectedVersion, action: "customer_changed", author: { sessionId: session._id, ...actorFields(actor) },
     });
+    await takeBackGone(ctx, doc);
+    await tellNewPerson(ctx, doc);
+    return { ...changed, version: (await ctx.db.get(doc._id))!.version };
   },
 });
 
@@ -99,11 +122,18 @@ export const undoTicketCustomer = mutationOperation({
     // The person may have been moved since: then they cannot get it back this way.
     try { before = await ticketCustomer(ctx, { businessId: event.before.businessId, ownerCustomerId: event.before.ownerCustomerId }); }
     catch { throw new Error("CUSTOMER_UNDO_UNAVAILABLE"); }
-    const { version } = await putCustomer(ctx, doc, before, {
+    // What the change took: given back only when nothing was asked, answered or written since.
+    const had = event.before.quote;
+    const restored = had && JSON.stringify(doc.quote) === JSON.stringify(event.after.quote)
+      && (!had.askId || await priceReturns(ctx, doc, had.askId, event.createdAt)) ? had : undefined;
+    await putCustomer(ctx, doc, before, {
       expectedVersion: args.expectedVersion, action: "customer_undone", author: { sessionId: session._id, ...actorFields(actor) }, sourceEventId: event._id,
-    });
+    }, restored);
+    await takeBackGone(ctx, doc);
+    if (restored?.askId) await reopenPrice(ctx, doc._id, restored.askId, event.createdAt);
+    await tellNewPerson(ctx, doc);
     await dropIfEmpty(ctx, doc.projectId, doc.businessId);
-    return { version };
+    return { version: (await ctx.db.get(doc._id))!.version };
   },
 });
 

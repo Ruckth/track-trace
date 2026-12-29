@@ -48,7 +48,7 @@ export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event
   return <>
     <span className="font-medium text-foreground">
       {[!plain && (label ?? (event.action === "archived" || event.action === "can_work" || event.action === "cannot_work"
-        || event.action === "customer_changed" || event.action === "customer_undone" ? copy[event.action] : t(actionKeys[event.action]))), ...values].filter(Boolean).join(" · ")}
+        || event.action === "customer_changed" || event.action === "customer_undone" ? copy[event.action] : t(actionKeys[event.action as keyof typeof actionKeys]))), ...values].filter(Boolean).join(" · ")}
     </span>
     {before && after && textChanges.length > 0 && <Disclosure title={copy.textChanges}>
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">

@@ -125,7 +125,7 @@ Removing either setting closes both addresses. Rules and storage are in
 | `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--customer`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. Also says how often it came back (`again`), what it was resolved with the time before (`lastTime`), and what was [agreed in LINE](line-bots.md#what-was-agreed) (`agreement`; a `wish` point is no promise). |
 | `create` | `--title`, `--description`, `--project`, [`--customer`, `--via phone\|visit\|chat`](#whom-a-ticket-is-for), `--image`, `--dry-run`, `--request-id`. |
-| `update <TICKET...>` | `--status`, `--assignee`, [`--customer <name>\|none`](#whom-a-ticket-is-for), `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`, and `--fixed-in <version>` for the [version that fixed it](news-and-versions.md#versions). |
+| `update <TICKET...>` | `--status`, `--assignee`, [`--customer <name>\|none`](#whom-a-ticket-is-for), `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, [`--kind problem\|request`, `--price`](#problem-or-request), and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`, and `--fixed-in <version>` for the [version that fixed it](news-and-versions.md#versions). |
 | `version <PROJECT> <name>` | `--day 2026-12-30`, `--note`: adds a version of the Project. A name that exists is refused and the next is named; `--change` changes that one’s day and line. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
 | `note <TICKET> <text>` | A [team note](#team-notes): only staff read it. `--request-id`. |
@@ -145,7 +145,8 @@ to `find` and `update`. A server that does not have these functions yet answers
 ## Today and the lists
 
 `./ticket today` prints the groups of the app's **Today** view. A Ticket is in the
-first group it fits: customer wrote, due today or late, nobody has it, quiet for 3
+first group it fits: customer wrote, due today or late, for an Owner a price that
+waits for their OK ([requests](requests.md)), nobody has it, quiet for 3
 workdays, waiting for their check over 3 workdays. A Ticket with a planned day that
 is still to come is not quiet; one that waits for the customer is, so that somebody
 asks again. A reply from a colleague marked as Team in the LINE group counts as the
@@ -195,6 +196,19 @@ somebody of another one. New customers are added in the app.
   In `--format json` a Ticket has `customer` and `customerPerson`, null when there is none.
 - `create --dry-run` looks the name up and writes nothing.
 - A Ticket key names only the customers of its Project.
+
+## Problem or Request
+
+```bash
+./ticket update POS-0007 --kind request
+./ticket update POS-0007 --price "12000 5 A list of sales by day"   # baht, working days, what they get
+./ticket get POS-0007                                               # the four marks and what is missing
+```
+
+`--price` takes one Ticket that is a Request; `0` baht is free. It never gives the
+Owner's OK or the customer's yes, also not with an Owner's sign-in: people do that
+in the app. Starting a Request without both answers `PRICE_NOT_AGREED`. A changed
+price needs both again. See [Requests](requests.md).
 
 ## Team notes
 

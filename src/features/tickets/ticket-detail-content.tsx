@@ -52,6 +52,8 @@ import { useMinute } from "@/lib/use-minute";
 import type { PanelProps } from "./ticket-detail-panel";
 import { useNewestPage } from "@/features/pages/adapters/pages";
 import { PageAhead } from "@/features/pages/page-ahead";
+import { KindControl } from "@/features/quotes/kind-control";
+import { RequestPanel } from "@/features/quotes/request-panel";
 import { StaffAsks } from "@/features/questions/staff-asks";
 import { StaffTicketRead } from "./staff-ticket-read";
 import { urgencyBand } from "@/lib/urgency-score";
@@ -251,6 +253,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </div>}
     </div>
     {customerControl}
+    <KindControl key={ticket._id} ticket={ticket} />
     {urgencyControl}
     {dayControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
@@ -273,6 +276,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
       {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
       <TicketAssignment ticket={ticket} open={assigning} />
+      {!archived && ticket.kind === "request" && <RequestPanel key={ticket._id} ticket={ticket} />}
       {/* What was done the last time is read before anything else, so nobody has to look for it. */}
       {!!ticket.cameBack && !done && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} last={language === "th" ? "ครั้งก่อน" : "Last time"} />}
       <div className="space-y-1.5">{description}</div>

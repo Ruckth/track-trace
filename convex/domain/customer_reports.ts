@@ -3,6 +3,7 @@
  * and Project with something fixed in the month before. Staff send it, the
  * customer reads it in the app, and their LINE chats get one line about it.
  */
+import { declined } from "../../shared/request";
 import { getDocumentSize } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -101,7 +102,8 @@ export async function factsOf(ctx: Reader, projectId: Id<"projects">, { business
       // A day that has passed is no plan.
       const planned = ticket.status !== "done" && ticket.plannedFor !== undefined && ticket.plannedFor >= today;
       openList.push({ ...issue, ...(planned ? { plannedFor: ticket.plannedFor } : {}) });
-    } else if (stood.createdAt >= month) {
+    // A Request the customer said no to was not fixed.
+    } else if (stood.createdAt >= month && !declined(ticket)) {
       const lines = await closingLines(ctx, ticket._id, stood._id), version = await versionOfClose(ctx, ticket._id, stood._id);
       fixedList.push({ ...issue, at: stood.createdAt, ...(lines ? { line: lines.changed } : {}), ...(version ? { version } : {}) });
       took.push(stood.createdAt - ticket.createdAt);

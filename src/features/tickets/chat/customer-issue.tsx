@@ -19,7 +19,7 @@ import type { MessageEvidenceInput } from "../../../../shared/ticket-evidence";
 import { formatTicketNumber } from "../../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../../shared/ticket-state";
 import type { CustomerIssueProps } from "../customer-issue-panel";
-import { customerStateKeys, customerStateMark } from "../customer-ticket-row";
+import { customerStateKey, customerStateKeys, customerStateMark } from "../customer-ticket-row";
 import { useTicketReplyDraft } from "../reply-draft";
 import { TicketAgreement } from "../ticket-agreement";
 import type { DetailSection } from "../use-workspace-navigation";
@@ -60,7 +60,7 @@ function IssueState({ ticket }: { ticket: Ticket }) {
         step <= reached ? "bg-current forced-colors:bg-[Highlight]" : "bg-muted-foreground/25 forced-colors:bg-[GrayText]")} />)}
     </span>
     {state === "your_turn" ? <span className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary"><MessageCircleQuestion aria-hidden className="size-3.5" />{t(customerStateKeys[state])}</span>
-      : <TicketStatusMark className="shrink-0 text-xs" status={customerStateMark(state, ticket.status)} label={t(customerStateKeys[state])} />}
+      : <TicketStatusMark className="shrink-0 text-xs" status={customerStateMark(state, ticket.status)} label={t(customerStateKey(state, ticket.declined))} />}
     {day !== undefined && <span className="min-w-0 truncate text-muted-foreground">{t(day < today ? "wasPlannedFor" : "plannedFor", { day: dayName(day, language) })}</span>}
   </p>;
 }

@@ -29,14 +29,16 @@ const CUSTOMER_WORKSPACE_BYTES = 74_950;
 // Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
 // News and versions in the Project menu, and the version picked with a close (+0.3 KB; Ready answers beside it needed none).
 // The views now start with Today, the server sorts and filters the lists, and the customer fixes came in (+0.3 KB, and room for CI).
-const STAFF_WORKSPACE_BYTES = 107_700;
+// Problems and Requests in the staff list: the filter by kind and why work cannot start yet, on top of Today (+0.4 KB, and 0.3 KB of room).
+const STAFF_WORKSPACE_BYTES = 108_400;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
 // A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
-// Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB, and 0.2 KB of room).
-// The staff words for filters, ticked Tickets and counts, which travel with it, fit in that room.
-const OPEN_ISSUE_BYTES = 59_950;
+// Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB).
+// A price question with its yes and no, an answer that says who decides, and the word for a closed issue
+// (+0.2 KB on GitHub, which measures 59.8 KB).
+const OPEN_ISSUE_BYTES = 60_100;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

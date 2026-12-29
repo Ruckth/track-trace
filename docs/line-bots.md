@@ -136,6 +136,7 @@ Tickets that wait for the customer, are resolved or are archived get no day or q
 | The Ticket’s own person says yes to the price in the app | “Price accepted. We’ll start.”, without the amount. After a no: nothing |
 | A Ticket is resolved with chosen photos | The closing message with up to three of them. Tapping one opens it |
 
+- The price question of a [Request](requests.md) counts as a priced page: the group hears that there is a price, never the amount.
 - “Price accepted” needs to know which answer is a yes: the page’s decision with the id `start` and the option `yes`. Without it nothing is said.
 - The share dialog shows what the chat will read, with the pictures. **With these pictures** unticked leaves them out. `./ticket page publish` prints the same in `lineChat`.
 - In the closing sheet the Ticket’s own photos are small buttons that stay pressed. The browser makes the copy at the press, so closing waits for nothing. A photo that could not be stored is left out.

@@ -5,6 +5,7 @@
  * Ticket owner, by the same operations as in the app, under a session of its own
  * that names who it was.
  */
+import { declinedClose } from "../../shared/request";
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -16,7 +17,7 @@ import { bangkokDay } from "../../shared/planned-day";
 import {
   asksStory, asksWeek, asksWhatIsOpen, asksWhen, choiceName, heading, lineStatus, lineTexts, LINE_MESSAGES, looseWords, openIssues, readTap,
   reopenMessage, storyMessage, tappable, textMessage, weekMessage, WEEK_LIST, whenAnswer, whenList, writtenReferences,
-  type LineMessage, type LineTap, type LineTexts,
+  type LineMessage, type LineTap, type LineTexts, statusWord,
 } from "../../shared/line-messages";
 import { parseTicketReference } from "../../shared/ticket-numbers";
 import { expectsPlainAnswer, MAX_TITLE_LENGTH, validateTicketText } from "../../shared/ticket-state";
@@ -338,7 +339,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
     const words = held!.words;
     if (words === undefined || Date.now() >= held!.createdAt + REOPEN_MS) return say(texts.closed);
     await ctx.db.patch(held!._id, { words: undefined, title: undefined, files: undefined, turnedAway: undefined });
-    const done = ticket.status === "done", now = texts[lineStatus(ticket.status)];
+    const done = ticket.status === "done", now = statusWord(texts, ticket);
     if (!tap.open) return say(done ? texts.staysClosed : now);
     // An old button cannot speak for a later fix.
     const later = done && (await statusEvent(ctx, ticket._id))?._id !== held!.closeEventId;
@@ -361,7 +362,7 @@ async function tapped(ctx: MutationCtx, talking: Talking, event: Doc<"lineTalkEv
   }
 
   if (tap.kind === "fixed") {
-    if (ticket.status !== "done" || (await statusEvent(ctx, ticket._id))?._id !== changeId) return say(texts[lineStatus(ticket.status)]);
+    if (ticket.status !== "done" || (await statusEvent(ctx, ticket._id))?._id !== changeId) return say(statusWord(texts, ticket));
     if (tap.fixed && ticket.customerCheck === "confirmed") return undefined;
     const { person, as } = await act();
     await confirmFixed.handler(as, { ticketId: ticket._id, fixed: tap.fixed, expectedVersion: ticket.version });
@@ -501,7 +502,7 @@ export async function whenIsItReady(ctx: MutationCtx, talking: Talking, referenc
     // Our own team asking is nothing to remind the team of.
     const told = !team && !done && (!day || passed) && await askedWhen(ctx, ticket);
     if (!done) await knowsDay(ctx, link, ticket);
-    return { messages: [textMessage(`${heading(issueOf(ticket))}\n${whenAnswer(texts, { done, day, passed, told })}`)], ticketIds: [ticket._id] };
+    return { messages: [textMessage(`${heading(issueOf(ticket))}\n${whenAnswer(texts, { done, day, passed, told, declined: declinedClose(ticket) })}`)], ticketIds: [ticket._id] };
   }
   const open = await openInChat(ctx, chat), shown = open.slice(0, LIST), issues = [];
   let told = false;
@@ -560,7 +561,7 @@ export async function keepReply(ctx: MutationCtx, talking: Talking, ticket: Doc<
   } else if (await teamSender(ctx, chat, digest)) {
     // Only the customer says that a fixed issue is not fixed.
     saved = "told";
-    if (!limited) await answers(note(ticket, texts[lineStatus(ticket.status)]));
+    if (!limited) await answers(note(ticket, statusWord(texts, ticket)));
   } else if (!limited) {
     const heldId = await hold(ctx, chat, {
       ticketId: ticket._id, closeEventId: (await statusEvent(ctx, ticket._id))?._id, messageId: reply.messageId, words: reply.words, digest,

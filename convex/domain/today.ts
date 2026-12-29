@@ -18,14 +18,15 @@ import { STAFF_DIRECTORY } from "./staff_list";
 import { LOAD_COUNT } from "./staff_load";
 
 type Ticket = Doc<"tickets">;
-type Clock = { today: number; quietBefore: number };
+/** The day, and whether an Owner looks: only an Owner has prices to OK. */
+type Clock = { today: number; quietBefore: number; owner: boolean };
 /** Somebody's own view: theirs, and what nobody has for the intake team. */
 export type Mine = { staffId: string; intake: boolean };
 
 /** How many Tickets of a group are sent. */
 export const GROUP_SHOWN = 10;
 /** The most read of each group for the team. A group that reaches it reads as one less and "+". */
-const TEAM: Record<TodayGroupId, number> = { wrote: 100, due: 100, nobody: 100, quiet: 50, check: 50 };
+const TEAM: Record<TodayGroupId, number> = { wrote: 100, due: 100, price: 50, nobody: 100, quiet: 50, check: 50 };
 /** And of what nobody has, beside somebody's own. Nobody's Tickets are never quiet: they are in "Nobody has it". */
 const UNTAKEN: Partial<Record<TodayGroupId, number>> = { wrote: 30, due: 30, nobody: 60, check: 20 };
 /** One person's own open Tickets, and their resolved ones that wait for a check. */
@@ -34,12 +35,14 @@ const OWN_CHECK = 30;
 /** A check that nobody answered for this long is not today's work any more. */
 const CHECK_DAYS = 30;
 
-/** The first group a Ticket fits, if any. */
-export function groupOf(row: Ticket, { today, quietBefore }: Clock): TodayGroupId | undefined {
+/** The group a Ticket is in, if any. */
+export function groupOf(row: Ticket, { today, quietBefore, owner }: Clock): TodayGroupId | undefined {
   if (row.status === "done") {
     return row.customerCheck === "asked" && row.doneAt !== undefined && row.doneAt >= addDays(today, -CHECK_DAYS) && row.doneAt < quietBefore ? "check" : undefined;
   }
   if (row.latestReply?.role === "customer") return "wrote";
+  // Ahead of its day: nobody starts before the OK. Set only while a written price waits (domain/tickets.ts).
+  if (owner && row.okWaits !== undefined) return "price";
   if (row.plannedFor !== undefined && row.plannedFor <= today) return "due";
   if (row.assigneeStaffId === undefined) return "nobody";
   // A day that is still to come says when it is looked at again.
@@ -51,6 +54,8 @@ const byUrgency = (a: Ticket, b: Ticket) => b.queueKey! - a.queueKey!;
 const ORDER: Record<TodayGroupId, (a: Ticket, b: Ticket) => number> = {
   wrote: byUrgency,
   due: (a, b) => b.plannedFor! - a.plannedFor! || byUrgency(a, b),
+  // The longest waiting first.
+  price: (a, b) => a.okWaits! - b.okWaits!,
   // What has a day of its own comes after what has none.
   nobody: (a, b) => Number(a.plannedFor !== undefined) - Number(b.plannedFor !== undefined) || byUrgency(a, b),
   quiet: (a, b) => todayKeys(a).quietSince - todayKeys(b).quietSince,
@@ -81,21 +86,26 @@ async function firstOf(limit: number, sources: AsyncIterable<Ticket>[]) {
 }
 
 /** Where a group's Tickets are: the team's, or only what nobody has. */
-function sources(ctx: QueryCtx, projectId: Id<"projects">, group: TodayGroupId, untaken: boolean, { today, quietBefore }: Clock) {
+function sources(ctx: QueryCtx, projectId: Id<"projects">, group: TodayGroupId, untaken: boolean, { today, quietBefore, owner }: Clock) {
   const tickets = () => ctx.db.query("tickets");
   const lane = (lane: TodayLane, planned: "due" | "none" | "later") => tickets().withIndex("by_project_today", q => {
     const at = q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", lane);
     return planned === "due" ? at.gt("plannedFor", 0).lte("plannedFor", today) : planned === "later" ? at.gt("plannedFor", today) : at.eq("plannedFor", undefined);
   }).order("desc");
-  const lanes: TodayLane[] = untaken ? ["free"] : ["free", "taken"];
+  // For an Owner a waiting price has its own group; for everybody else it is a Ticket like any other.
+  const free: TodayLane[] = owner ? ["free"] : ["free", "priceFree"];
+  const taken: TodayLane[] = owner ? ["taken"] : ["taken", "price"];
+  const lanes = untaken ? free : [...free, ...taken];
   switch (group) {
     case "wrote": return [untaken
       ? tickets().withIndex("by_project_today", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", "wroteFree")).order("desc")
       : tickets().withIndex("by_project_wrote", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("latestReply.role", "customer").gt("queueKey", 0)).order("desc")];
     case "due": return [merged(lanes.map(name => lane(name, "due")), ORDER.due)];
-    case "nobody": return [lane("free", "none"), lane("free", "later")];
-    case "quiet": return untaken ? [] : [tickets().withIndex("by_project_quiet", q =>
-      q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", "taken").eq("plannedFor", undefined).lt("quietSince", quietBefore))];
+    case "price": return (["price", "priceFree"] as const).map(name =>
+      tickets().withIndex("by_project_today", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name)));
+    case "nobody": return (["none", "later"] as const).map(planned => merged(free.map(name => lane(name, planned)), ORDER.nobody));
+    case "quiet": return untaken ? [] : [merged(taken.map(name => tickets().withIndex("by_project_quiet", q =>
+      q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name).eq("plannedFor", undefined).lt("quietSince", quietBefore))), ORDER.quiet)];
     case "check": {
       const range = [addDays(today, -CHECK_DAYS), quietBefore] as const;
       return [untaken
@@ -117,14 +127,16 @@ async function own(ctx: QueryCtx, projectId: Id<"projects">, staffId: string, { 
 export type TodayFound = { id: TodayGroupId; rows: Ticket[]; count: number; more: boolean };
 
 /** Reads the groups that have something. `day` is today in Bangkok, chosen by the caller so the answer can be cached. */
-export async function todayGroups(ctx: QueryCtx, projectId: Id<"projects">, mine: Mine | null, day: number): Promise<TodayFound[]> {
-  const clock = { today: day, quietBefore: workdaysBefore(day, 3) };
+export async function todayGroups(ctx: QueryCtx, projectId: Id<"projects">, mine: Mine | null, day: number, owner: boolean): Promise<TodayFound[]> {
+  const clock = { today: day, quietBefore: workdaysBefore(day, 3), owner };
   const theirs = mine ? await own(ctx, projectId, mine.staffId, clock) : null;
   const found: TodayFound[] = [];
   for (const id of TODAY_GROUP_IDS) {
-    const rows = theirs?.rows.filter(row => groupOf(row, clock) === id) ?? [];
+    // Every price that waits is an Owner's to answer, whoever has the Ticket, so that group is the same on Me and Team.
+    const price = id === "price";
+    const rows = price ? [] : theirs?.rows.filter(row => groupOf(row, clock) === id) ?? [];
     let count = rows.length, more = theirs?.more === true && count > 0;
-    const limit = !mine ? TEAM[id] : mine.intake ? UNTAKEN[id] : undefined;
+    const limit = price ? (owner ? TEAM.price : undefined) : !mine ? TEAM[id] : mine.intake ? UNTAKEN[id] : undefined;
     if (limit) {
       const read = await firstOf(limit, sources(ctx, projectId, id, mine !== null, clock));
       // The last one read only says that there are more.
@@ -179,7 +191,7 @@ export const today = queryOperation({
     const me = await requireRoutingStaff(ctx, ctx.session);
     if (args.day !== bangkokDay(args.day)) throw new Error("INVALID_INPUT");
     const mine = args.team ? null : { staffId: me.staffId, intake: await onIntake(ctx, project._id, me.staffId) };
-    const groups = await todayGroups(ctx, project._id, mine, args.day);
+    const groups = await todayGroups(ctx, project._id, mine, args.day, me.role === "owner");
     const toRow = summaryReader(ctx);
     return {
       groups: await Promise.all(groups.map(async ({ rows, ...group }) => ({ ...group, rows: await Promise.all(rows.map(toRow)) }))),

@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -16,8 +17,11 @@ import { customerArg, type Picked } from "./ticket-about";
 import { useCustomerTask } from "./use-customer-task";
 
 /** Says who a Ticket is for. It decides who can read it, so another customer is asked about first. */
+/** A Request whose price was written and approved, so its customer was asked. */
+const wasAsked = ({ kind, needs = [] }: Pick<Ticket, "kind" | "needs">) => kind === "request" && !needs.includes("price") && !needs.includes("owner");
+
 export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
-  ticket: Pick<Ticket, "_id" | "projectId" | "projectKey" | "ticketNumber" | "version" | "customer">;
+  ticket: Pick<Ticket, "_id" | "projectId" | "projectKey" | "ticketNumber" | "version" | "customer" | "kind" | "needs">;
   onClose: () => void;
   onShowCustomer?: (businessId: Id<"businesses">) => void;
 }) {
@@ -47,7 +51,9 @@ export function TicketCustomerDialog({ ticket, onClose, onShowCustomer }: {
     if (errorCode(cause) !== "CUSTOMER_UNDO_UNAVAILABLE_SAID") return undefined;
     // Only while the Ticket is still on the screen.
     const opener = () => document.querySelector<HTMLElement>(`[data-customer-of="${ticket._id}"]`);
-    return { text: copy.undoSaid(name), ...(opener() ? { action: { label: copy.changeCustomer, onClick: () => opener()?.click() } } : {}) };
+    // The change to another customer took the price question or the yes, and it stays taken.
+    const priced = wasAsked(ticket) && picked?.businessId !== now?.businessId;
+    return { text: priced ? `${copy.undoSaid(name)} ${copy.priceAgain}` : copy.undoSaid(name), ...(opener() ? { action: { label: copy.changeCustomer, onClick: () => opener()?.click() } } : {}) };
   }
 
   async function save(event: FormEvent) {

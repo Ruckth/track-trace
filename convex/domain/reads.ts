@@ -15,6 +15,8 @@ import { readCondition } from "../../shared/ticket-queue";
 import { listFilterArgs, personFilter, rowFilter } from "./list_filter";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
+import { type StartNeed, startNeeds, type TicketKind, declinedClose } from "../../shared/request";
+import { ticketKind } from "../quote_schema";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
@@ -72,6 +74,14 @@ async function ticketCover({ actor, session }: Reader, row: Doc<"tickets">): Pro
   return { cover: { url, type }, photoCount: photos.length };
 }
 
+/** Staff see the kind, and what a Request still misses before work may start. */
+const kindFields = (row: Pick<Doc<"tickets">, "kind" | "quote">, role: ReadRole): { kind?: TicketKind; needs?: StartNeed[] } => {
+  if (role !== "staff" || row.kind === undefined) return {};
+  const needs = startNeeds(row);
+  return { kind: row.kind, ...(needs ? { needs } : {}) };
+};
+/** A Ticket nobody chose a kind for counts as a problem. */
+
 /** What a list row needs besides the Ticket itself. One reader for a whole list, so a name is read once. */
 export function summaryReader(ctx: QueryCtx & Reader) {
   const { role } = ctx.actor, tagsOf = ticketTagResolver(ctx), customerOf = customerReader(ctx, true), replyOf = replyReader(ctx);
@@ -103,6 +113,9 @@ export function ticketSummary(row: Omit<Doc<"tickets">, "latestReply"> & Reply, 
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(role === "staff" ? { urgencyScore: row.urgencyScore } : {}),
     ...(row.plannedFor === undefined ? {} : { plannedFor: row.plannedFor }),
+    ...kindFields(row, role),
+    // Closed after the customer's no, so no screen calls it fixed.
+    ...(declinedClose(row) ? { declined: true as const } : {}),
     // Staff-only: a blocked purge keeps an eligible archived Ticket restorable.
     ...(role === "staff" && row.lifecycle === "archived" && row.purgeBlocked ? { purgeBlocked: true as const } : {}),
     ...(role === "staff" && steps ? { steps } : {}),
@@ -125,6 +138,9 @@ export async function ticketDetail(ctx: Pick<QueryCtx, "db"> & Reader, row: Doc<
     ...(await lineLinked(ctx, row, role) ? { lineLinked: true as const } : {}),
     ...(role === "staff" && row.cameBack ? { cameBack: row.cameBack } : {}),
     ...(row.agreed ? { agreed: true as const } : {}),
+    ...kindFields(row, role),
+    // Closed after the customer's no, so no screen calls it fixed.
+    ...(declinedClose(row) ? { declined: true as const } : {}),
     ...await replyReader(ctx)(row),
     ...(row.openAsks ? { openAsks: openAsksFor(ctx.actor, row) } : {}),
     ...(row.customerCheck ? { customerCheck: row.customerCheck } : {}),
@@ -192,7 +208,8 @@ const pageTicketRows = queryOperation({
         ? tickets.withIndex("by_business_project", q => q.eq("businessId", customer).eq("projectId", project._id).eq("lifecycle", lifecycle))
         : tickets.withIndex("by_business_project_lane", q => q.eq("businessId", customer).eq("projectId", project._id).eq("lifecycle", lifecycle).eq("status", status));
       // One customer has few Tickets, so whose they are is read from them. A page can be short while there is more.
-      return await (assignmentFilter ? theirs.order("desc").filter(q => q.eq(q.field("assigneeStaffId"), assignee)) : theirs.order("desc")).paginate(opts);
+      const found = await (assignmentFilter ? theirs.order("desc").filter(q => q.eq(q.field("assigneeStaffId"), assignee)) : theirs.order("desc")).paginate(opts);
+      return found;
     }
     const query = args.assignmentFilter
         ? args.status === undefined
@@ -203,7 +220,8 @@ const pageTicketRows = queryOperation({
       : args.status !== undefined
         ? ctx.db.query("tickets").withIndex("by_project_lane", q => q.eq("projectId", project._id).eq("lifecycle", args.lifecycle).eq("status", args.status!))
         : ctx.db.query("tickets").withIndex("by_project_lifecycle", q => q.eq("projectId", project._id).eq("lifecycle", args.lifecycle));
-    return await query.order("desc").paginate(opts);
+    const found = await query.order("desc").paginate(opts);
+    return found;
   },
 });
 

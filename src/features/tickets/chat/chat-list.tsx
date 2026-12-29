@@ -52,7 +52,7 @@ export function ChatList({ days, mine, opening, openingFiles, justSent = false, 
   </ol>;
 }
 
-const icons = { started: CircleDot, fixed: CircleCheck, notFixed: RotateCcw, saidFixed: CircleCheck };
+const icons = { started: CircleDot, fixed: CircleCheck, closed: CircleCheck, notFixed: RotateCcw, saidFixed: CircleCheck };
 
 function Progress({ line, mine }: { line: ProgressLine; mine: Side }) {
   const { language, formatDate } = useI18n();
@@ -60,9 +60,9 @@ function Progress({ line, mine }: { line: ProgressLine; mine: Side }) {
   const Icon = icons[line.word];
   const customer = mine === "customer";
   // Any of the customer's people can have said it, so their side reads no "you".
-  const text = { started: copy.teamStarted, fixed: copy.teamFixed, notFixed: customer ? copy.toldNotFixed : copy.customerNotFixed, saidFixed: customer ? copy.toldFixed : copy.customerFixed }[line.word];
+  const text = { started: copy.teamStarted, fixed: copy.teamFixed, closed: copy.teamClosed, notFixed: customer ? copy.toldNotFixed : copy.customerNotFixed, saidFixed: customer ? copy.toldFixed : copy.customerFixed }[line.word];
   return <li data-slot="chat-progress" data-place={line.id} className="flex items-start justify-center gap-1.5 pt-3 text-xs leading-5 text-muted-foreground">
-    <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", line.word === "started" ? "text-primary" : line.word === "notFixed" ? "text-tone-amber" : "text-tone-emerald")} />
+    <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", line.word === "started" ? "text-primary" : line.word === "notFixed" ? "text-tone-amber" : line.word === "closed" ? "text-muted-foreground" : "text-tone-emerald")} />
     <span>{text}{line.at !== undefined && <> · <time dateTime={new Date(line.at).toISOString()} title={formatDate(line.at)} className="whitespace-nowrap tabular-nums">{clockLabel(language, line.at)}</time></>}</span>
   </li>;
 }

@@ -6,6 +6,7 @@
 import type { PaginationOptions } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { declinedClose } from "../../shared/request";
 import { cleanVersionName, VERSION_NOTE } from "../../shared/versions";
 import { closingLines, lastClose } from "./closings";
 
@@ -43,9 +44,9 @@ export async function saveVersion(ctx: MutationCtx, input: {
   return { name, created: !old };
 }
 
-/** A restricted or archived Ticket is never listed, nor counted. */
+/** A restricted or archived Ticket is never listed, nor counted, and a Request closed after a no was not fixed. */
 const listable = (ticket: Doc<"tickets">) =>
-  ticket.lifecycle === "active" && ticket.status === "done" && ticket.routingClassification?.restricted !== true;
+  ticket.lifecycle === "active" && ticket.status === "done" && ticket.routingClassification?.restricted !== true && !declinedClose(ticket);
 
 async function count(ctx: MutationCtx, versionId: Id<"projectVersions">, by: 1 | -1) {
   const version = await ctx.db.get(versionId);

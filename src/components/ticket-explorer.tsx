@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { BOARD_COLUMNS, type LaneSort } from "@/lib/kanban-board";
 import { DEFAULT_STAFF_LANE } from "@/app/workspace-search";
 import { rememberOrder, stableQueue } from "@/lib/staff-ticket-queue";
+import type { TicketKind } from "../../shared/request";
 import type { TicketSummary } from "../../shared/ticket-contracts";
 import type { TicketStatus } from "@/lib/types";
 import { urgencyBand } from "@/lib/urgency-score";
@@ -48,17 +49,22 @@ function laneCounts(rows: TicketSummary[]) {
  * so a different Project starts with no rules rather than another Project's tags.
  */
 export function useTicketFilterRules(scope: string) {
-  const [state, setState] = useState(() => ({ scope, query: noRules, highUrgency: false }));
-  if (state.scope !== scope) setState({ scope, query: noRules, highUrgency: false });
+  const [state, setState] = useState(() => ({ scope, query: noRules, highUrgency: false, kind: undefined as TicketKind | undefined }));
+  if (state.scope !== scope) setState({ scope, query: noRules, highUrgency: false, kind: undefined });
   return {
     query: state.query,
     highUrgency: state.highUrgency,
-    count: useMemo(() => countCommittedRules(state.query), [state.query]) + Number(state.highUrgency),
+    count: useMemo(() => countCommittedRules(state.query), [state.query]) + Number(state.highUrgency) + Number(state.kind !== undefined),
+    kind: state.kind,
     /** What the server is asked to apply. */
-    condition: useMemo(() => filterCondition(effectiveRules(state.query, state.highUrgency)), [state.query, state.highUrgency]),
+    condition: useMemo(() => {
+      const picked = filterCondition(effectiveRules(state.query, state.highUrgency));
+      return state.kind === undefined ? picked : { all: [...(picked ? [picked] : []), { kind: [state.kind] }] };
+    }, [state.query, state.highUrgency, state.kind]),
+    setKind: useCallback((kind: TicketKind | undefined) => setState(previous => ({ ...previous, kind })), []),
     setQuery: useCallback((query: FilterQuery) => setState(previous => ({ ...previous, query })), []),
     toggleHighUrgency: useCallback(() => setState(previous => ({ ...previous, highUrgency: !previous.highUrgency })), []),
-    reset: () => setState({ scope, query: noRules, highUrgency: false }),
+    reset: () => setState({ scope, query: noRules, highUrgency: false, kind: undefined }),
   };
 }
 export type TicketFilterRules = ReturnType<typeof useTicketFilterRules>;
