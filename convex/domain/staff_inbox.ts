@@ -6,9 +6,11 @@ import { readOnce } from "./read_once";
 import { openPromise } from "./line_notice_promise";
 import { suggestionWaits } from "./line_ai_review";
 import { bangkokDay } from "../../shared/planned-day";
-import { routingStaffById } from "./routing_identity";
+import { routingStaffById, routingStaffDirectory } from "./routing_identity";
+import { queuePush } from "./push";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { WithoutSystemFields } from "convex/server";
 
 type Reader = Pick<QueryCtx, "db">;
 type Category = Doc<"staffInbox">["category"];
@@ -22,6 +24,11 @@ export function staffPreferences(ctx: Reader, projectId: Id<"projects">, staffId
 const generationField = { intake: "intakeGeneration", assignment: "assignmentGeneration", reply: "replyGeneration", nudge: "nudgeGeneration" } as const;
 const generation = (preference: Preference, category: Category) => preference?.[generationField[category]] ?? 0;
 export const categoryEnabled = (preference: Preference, category: Category) => preference?.[category] !== false;
+
+/** Every new row goes through here, so each one reaches the person's phones too. */
+async function addItem(ctx: MutationCtx, item: WithoutSystemFields<Doc<"staffInbox">>) {
+  await queuePush(ctx, await ctx.db.insert("staffInbox", item), item.staffId);
+}
 
 /**
  * Preference rows are never deleted. Each change advances that category's
@@ -46,7 +53,7 @@ export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, s
   if (!categoryEnabled(preference, "assignment")) return;
   const project = await activeDeploymentProject(ctx, ticket.projectId);
   if (!project) return;
-  await ctx.db.insert("staffInbox", {
+  await addItem(ctx, {
     projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "assignment", staffId, assignmentEventId: eventId,
     visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "assignment"),
     ...epochStamp(await inboxEpoch(ctx)),
@@ -107,7 +114,7 @@ async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: Reply
     const mine = unread.filter(item => item.staffId === staffId).reverse();
     const replaced = mine.flatMap(replyNews).slice(-REPLACED_LIMIT);
     for (const item of mine) await ctx.db.delete(item._id);
-    await ctx.db.insert("staffInbox", {
+    await addItem(ctx, {
       projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id,
       category: "reply", event, staffId, ...(replaced.length ? { replaced } : {}), ...(intakeMembership ? { intakeMembership } : {}),
       visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "reply"), ...epoch,
@@ -117,7 +124,7 @@ async function alertStaff(ctx: MutationCtx, ticket: Doc<"tickets">, event: Reply
 
 type NudgeKind = NonNullable<Doc<"staffInbox">["kind"]>;
 /** The day's two reminders are about one thing, so the later one takes the place of the earlier. */
-const nudgeAbout = (kind: NudgeKind) => kind === "due_tomorrow" || kind === "due_today" ? "due" : kind;
+const nudgeAbout = (kind: NudgeKind) => kind === "due_tomorrow" || kind === "due_today" ? "due" : kind === "untaken_owner" ? "untaken" : kind;
 
 /** Where a reminder may go now, or nowhere. */
 async function reminderProject(ctx: MutationCtx, projectId: Id<"projects">) {
@@ -155,7 +162,7 @@ export async function notifyProjectNudge(ctx: MutationCtx, projectId: Id<"projec
         await ctx.db.delete(item._id);
       }
     }
-    await ctx.db.insert("staffInbox", {
+    await addItem(ctx, {
       projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, ...about, ...(ended === undefined ? {} : { ended }), category: "nudge", staffId,
       ...(intakeMembership ? { intakeMembership } : {}), visibilityVersion: 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
     });
@@ -171,7 +178,7 @@ export async function notifyQuestionNudge(ctx: MutationCtx, projectId: Id<"proje
   for (const { staffId, intakeMembership } of ticket ? await ticketTeam(ctx, ticket) : await intakeTeam(ctx, projectId)) {
     const preference = await staffPreferences(ctx, projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
-    await ctx.db.insert("staffInbox", {
+    await addItem(ctx, {
       projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId, category: "nudge", kind: "line_question", questionId, staffId,
       ...(intakeMembership ? { intakeMembership } : {}), visibilityVersion: 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
     });
@@ -190,7 +197,10 @@ export async function passOnQuestions(ctx: MutationCtx, ticketId: Id<"tickets">)
 export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">, kind: NudgeKind, day?: number) {
   const open = await reminderProject(ctx, ticket.projectId);
   if (!open) return false;
-  const recipients = await ticketTeam(ctx, ticket);
+  // After a working day without anybody, the Owners hear of it, on the intake team or not.
+  const recipients: Recipient[] = kind === "untaken_owner"
+    ? (await routingStaffDirectory(ctx, ROUTING_LIMITS.staff)).filter(person => person.role === "owner")
+    : await ticketTeam(ctx, ticket);
   if (!recipients.length) return false;
   const unread = (await ctx.db.query("staffInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(100))
     .filter(item => item.category === "nudge" && item.readAt === undefined && nudgeAbout(item.kind!) === nudgeAbout(kind));
@@ -199,7 +209,7 @@ export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">,
     const preference = await staffPreferences(ctx, ticket.projectId, staffId);
     if (!categoryEnabled(preference, "nudge")) continue;
     for (const item of unread) if (item.staffId === staffId) await ctx.db.delete(item._id);
-    await ctx.db.insert("staffInbox", {
+    await addItem(ctx, {
       projectVisibilityVersion: open.project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id,
       category: "nudge", kind, ...(day === undefined ? {} : { day }), staffId, ...(intakeMembership ? { intakeMembership } : {}),
       visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "nudge"), ...open.epoch,
@@ -211,6 +221,7 @@ export async function notifyStaffNudge(ctx: MutationCtx, ticket: Doc<"tickets">,
 
 /** A reminder that what happened since has answered, or a closed Ticket, is no longer shown. */
 async function staleNudge(ctx: Reader, item: Doc<"staffInbox">, ticket: Doc<"tickets">) {
+  if (item.kind === "untaken" || item.kind === "untaken_owner") return ticket.status !== "new" || ticket.assigneeStaffId !== undefined;
   if (ticket.status === "done") return true;
   // While the customer has the next step, only their question still waits for the team.
   // Neither is answered by what the chat writes next: somebody there cannot work.
@@ -289,7 +300,7 @@ export async function deliverIntakeAlerts(
     if (!(await routingStaffById(ctx, member.staffId))?.active) continue;
     const preference = await staffPreferences(ctx, ticket.projectId, member.staffId);
     if (!categoryEnabled(preference, "intake")) continue;
-    await ctx.db.insert("staffInbox", {
+    await addItem(ctx, {
       projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "intake",
       staffId: member.staffId, intakeMembership: member._id,
       visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "intake"), ...epoch,
@@ -341,7 +352,7 @@ export async function staffInboxReader(ctx: Reader, projectId: Id<"projects">, s
     if ((item.category === "reply" || item.category === "nudge") && ticket.assigneeStaffId !== staffId) {
       // With an active assignee only they see it; otherwise the current intake team does.
       if (ticket.assigneeStaffId && (await routingStaffById(ctx, ticket.assigneeStaffId))?.active) return null;
-      const member = await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
+      const member = item.kind === "untaken_owner" ? (await routingStaffById(ctx, staffId))?.role === "owner" : await ctx.db.query("projectIntakeStaff").withIndex("by_project_staff",
         q => q.eq("projectId", projectId).eq("staffId", staffId)).first();
       if (!member) return null;
     }

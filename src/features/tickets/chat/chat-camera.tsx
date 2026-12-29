@@ -8,7 +8,9 @@ import { FilesNote, type FilesTaken } from "./files-note";
 
 /** Everything of the issue but the camera takes no taps and no focus while the camera fills it. */
 function coverRest(camera: HTMLElement) {
-  const covered: HTMLElement[] = [];
+  // The first link of the page goes to the issue, which is covered.
+  const covered = [...document.querySelectorAll<HTMLElement>("main > a[href^='#']")];
+  for (const link of covered) link.inert = true;
   for (let part = camera; !part.matches("[data-chat]") && part.parentElement; part = part.parentElement)
     for (const other of part.parentElement.children)
       if (other !== part && other instanceof HTMLElement && !other.inert) { other.inert = true; covered.push(other); }

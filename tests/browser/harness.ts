@@ -171,7 +171,7 @@ export async function answer(page: Page, question: string | RegExp, choice: "con
 }
 /** Customer pages pass their audience, so they are matched by the words customers read. */
 export function copy(language: Language, key: keyof typeof translations.en, values?: Record<string, string | number>, audience?: Audience) { return translate(language, key, values, audience); }
-export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport"> = {}, who = role === "staff" ? "owner@local.test" : "alice", project = "POS") {
+export async function open(browser: Browser, role: "staff" | "customer", language: Language = "en", configure?: (context: BrowserContext) => Promise<void>, device: Pick<BrowserContextOptions, "hasTouch" | "isMobile" | "viewport" | "serviceWorkers" | "userAgent"> = {}, who = role === "staff" ? "owner@local.test" : "alice", project = "POS") {
   const context = await newContext(browser, { permissions: ["camera"], viewport: { width: 1280, height: 900 }, ...device });
   let uploads = 0;
   await context.route(isUpload, async route => { uploads++; await route.abort(); });
@@ -230,7 +230,8 @@ export async function open(browser: Browser, role: "staff" | "customer", languag
   }
   // The first field: the topic for staff, "What's wrong?" for a customer, whose first words become the topic.
   const title = page.locator(role === "staff" ? "#title" : "#customer-ticket-description");
-  await title.waitFor({ state: "visible" });
+  // The form loads when it is first asked for, which takes a fresh server a while.
+  await title.waitFor({ state: "visible", timeout: 30_000 });
   try {
     await page.waitForFunction(id => document.activeElement?.id === id, role === "staff" ? "title" : "customer-ticket-description", { timeout: 5000 });
   } catch (error) {

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useAction, useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useAction, useConvex, useConvexAuth, useMutation, useQuery } from "convex/react";
 import { useAuthActions, useAuthToken } from "@convex-dev/auth/react";
 import { useOauth } from "@convex-dev/auth/methods/oauth/react";
 import { useOauthSignIn } from "@convex-dev/auth/methods/oauth/react";
@@ -113,3 +113,7 @@ export function useTeamAdministration(open: boolean) {
 
 export function useProjects() { return useLastSeen(onCustomerPage("projects"), useQuery(api.projects.listProjects, {})); }
 export function useCreateProject() { return useMutation(api.projects.createProject); }
+
+/** For a mutation that is sent from outside a component's own hooks, as the one at sign-out is. */
+export const useBackendClient = useConvex;
+export type BackendClient = ReturnType<typeof useConvex>;

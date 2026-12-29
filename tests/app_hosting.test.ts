@@ -12,7 +12,7 @@ const settings = (name: string) => ts.parseConfigFileTextToJson("wrangler.jsonc"
 
 test("browsers keep the hashed build files, and nothing else for good", () => {
   const rules = read("public/_headers").split("\n").filter(line => line && !line.startsWith("#"));
-  assert.deepEqual(rules, ["/*", "  X-Content-Type-Options: nosniff", "/assets/*", "  Cache-Control: public, max-age=31536000, immutable"]);
+  assert.deepEqual(rules, ["/*", "  X-Content-Type-Options: nosniff", "/sw.js", "  Cache-Control: no-cache", "/assets/*", "  Cache-Control: public, max-age=31536000, immutable"]);
 });
 
 test("a file that is gone reaches the Worker, which answers 404", () => {
