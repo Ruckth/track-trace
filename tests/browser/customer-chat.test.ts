@@ -228,6 +228,19 @@ test("customer: what is read stays where it is while the keyboard opens, message
     await settled(page);
     near(await chat(page).evaluate(element => element.scrollTop), 0, "the new one is in view");
 
+    // A browser may tell of a scroll a little late. What is drawn in between must not put the reader back to the end.
+    const held = await page.evaluateHandle(() => {
+      const hold = (event: Event) => event.stopImmediatePropagation();
+      window.addEventListener("scroll", hold, { capture: true });
+      return hold;
+    });
+    await chat(page).evaluate(element => { element.scrollTop = -200; });
+    await say(alice(), id, "Said meanwhile");
+    await bubble(page, "Said meanwhile").waitFor();
+    await settled(page);
+    near(await chat(page).evaluate(element => element.scrollTop), -200, "scrolled, and not told yet");
+    await held.evaluate(hold => window.removeEventListener("scroll", hold, { capture: true }));
+
     await bubble(page, "Message 41.").evaluate(element => element.scrollIntoView({ block: "center" }));
     await settled(page);
     await press(page, names.newest).waitFor();
@@ -289,8 +302,6 @@ test("customer: at the oldest message the words stay in place when the ones befo
     await page.waitForFunction(() => document.querySelectorAll("[data-message-id]").length === 30);
     const before = await chat(page).evaluate(element => {
       element.scrollTop = -element.scrollHeight;
-      // A script's scroll is told a frame later, and a message list that is drawn in between would go back to its end.
-      element.dispatchEvent(new Event("scroll"));
       const row = [...element.querySelectorAll<HTMLElement>("[data-message-id]")].find(item => item.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top >= element.getBoundingClientRect().top)!;
       return { text: row.innerText.match(/Message \d+\./)![0], top: row.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top, count: element.querySelectorAll("[data-message-id]").length };
     });
