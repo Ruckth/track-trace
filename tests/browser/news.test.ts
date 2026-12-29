@@ -122,10 +122,13 @@ test("news and versions: a close picks the version, news starts from it, and the
       await sheet.getByRole("button", { name: t.chosen, exact: true }).click();
       const search = sheet.getByRole("combobox", { name: t.who, exact: true });
       // By a person's name too. A customer with nobody who signs in can be chosen, and says so.
-      for (const typed of ["Alice", empty]) {
+      // An earlier test may have put Alice with another customer, whose name then stands here.
+      const { customers } = await convex.query(api.businesses.list, { token: seed.sessions[0], projectId: f.projectId });
+      const hers = customers.find(customer => customer.people.some(person => person.name === "Alice"))!.name;
+      for (const [typed, chosen] of [["Alice", hers], [empty, empty]]) {
         await search.fill(typed);
         await page.getByRole("option", { name: typed }).click();
-        await sheet.getByRole("button", { name: t.removeCustomer(typed), exact: true }).waitFor();
+        await sheet.getByRole("button", { name: t.removeCustomer(chosen), exact: true }).waitFor();
       }
       await sheet.getByText(t.nobodyReads, { exact: true }).waitFor();
       await sheet.getByText(t.chosenCount(2), { exact: true }).waitFor();
