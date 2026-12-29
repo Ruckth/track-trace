@@ -289,6 +289,8 @@ test("customer: at the oldest message the words stay in place when the ones befo
     await page.waitForFunction(() => document.querySelectorAll("[data-message-id]").length === 30);
     const before = await chat(page).evaluate(element => {
       element.scrollTop = -element.scrollHeight;
+      // A script's scroll is told a frame later, and a message list that is drawn in between would go back to its end.
+      element.dispatchEvent(new Event("scroll"));
       const row = [...element.querySelectorAll<HTMLElement>("[data-message-id]")].find(item => item.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top >= element.getBoundingClientRect().top)!;
       return { text: row.innerText.match(/Message \d+\./)![0], top: row.querySelector('[data-slot="bubble"]')!.getBoundingClientRect().top, count: element.querySelectorAll("[data-message-id]").length };
     });

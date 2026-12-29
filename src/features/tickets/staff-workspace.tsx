@@ -51,7 +51,7 @@ import { focusQuietly, ticketTrigger, watchRow } from "./list-focus";
 import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
+import { closedTicket, useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
 import { useHasVersions } from "@/features/news/adapters/convex";
@@ -296,7 +296,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const listView = showArchived && chosenView === "board" ? "table" : chosenView;
   const assignmentFilter = !showArchived && project ? nav.assignment : undefined;
   const { customer } = nav;
-  const chooseCustomer = (id?: string) => withSearch(() => { void nav.setCustomer(id); });
+  // Another customer is another list, so an open Ticket closes. Today is about who has to act, not about one customer.
+  const chooseCustomer = (id?: string) => withSearch(() => {
+    void nav.change(search => ({ ...search, ...closedTicket, customer: id, lane: undefined, view: id && search.view === "today" ? undefined : search.view }));
+  });
   const rules = useTicketFilterRules(project?._id ?? "");
   const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const [tableSort, setTableSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
@@ -547,7 +550,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
             {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : onToday ? <TodayView fallback={toolLoading} key={project._id} projectId={project._id} busy={busy}
               onSelect={selectFromList} onMove={moveFromList} onOrder={orderChanged} empty={data.noTickets && firstSteps} onPerson={assignment => {
               rules.reset();
-              withSearch(() => { void nav.showPerson(assignment); });
+              // The Queue of what that person has open, with nothing else narrowing it.
+              withSearch(() => { void nav.change(search => ({ ...search, ...closedTicket,
+                view: "queue", assignment, filter: undefined, customer: undefined, archived: undefined, lane: undefined })); });
             }} /> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}
               tags={tags} search={query} showArchived={showArchived} filters={rules}
