@@ -555,6 +555,8 @@ export default defineSchema({
     requestReply: v.optional(v.boolean()),
     answerVersion: v.optional(v.number()),
     answerRequest: v.optional(v.union(v.id("ticketMessages"), v.null())),
+    /** A customer's files that found a new question when they arrived. They do not answer it. */
+    late: v.optional(v.literal(true)),
     link: v.optional(messageLinkValidator),
     evidence: v.optional(messageEvidenceValidator),
     askId: v.optional(v.id("customerAsks")),

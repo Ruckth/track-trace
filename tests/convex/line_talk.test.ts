@@ -185,18 +185,41 @@ test("a withdrawn question says it is closed, and longer questions open in the a
   expect(written).toMatch(new RegExp(`customer\\?project=POS&ticket=${id}&openExternalBrowser=1`));
 });
 
+/** As when staff share a plan page that shows what the work costs. */
+const pricedPage = (f: Awaited<ReturnType<typeof setup>>, id: Id<"tickets">) => f.t.run(async ({ db }) => {
+  const { projectId } = (await db.get(id))!, { sessionId } = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!;
+  return await db.insert("ticketPages", {
+    ticketId: id, projectId, requestId: "plan", actorRole: "staff", sessionId: sessionId!, audience: "customer", template: "plan", title: "Pay by QR for 8,000 baht", priced: true,
+    inputDigest: "plan", entryPath: "index.html", folder: "plan", manifest: [], files: [], totalBytes: 0, state: "published", expiresAt: MORNING, createdAt: MORNING, updatedAt: MORNING,
+  });
+});
+
+test("the words that go with a price stay in the app, also when they are so long that they go as several messages", async () => {
+  const f = await setup(), id = await f.create("Pay by QR"), pageId = await pricedPage(f, id);
+  await f.t.run(({ db }) => db.patch(pageId, { audience: undefined }));
+  await f.t.mutation(api.conversations.send, { token: TOKEN.owner, id, body: "Here is the plan.", more: ["It costs 8,000 baht.", "Half of it first."], link: { kind: "page", pageId }, requestReply: false, requestId: "plan" });
+  await f.wait(21_000);
+  await f.wait();
+  expect(f.pushed().map(messages => messages.map(({ words }) => words))).toEqual([[["POS-0001 Pay by QR", texts.priceReady, texts.open]]]);
+  expect(await f.t.run(({ db }) => db.query("lineNews").collect())).toHaveLength(1);
+});
+
+test("the way to answer a long text stands under its last part", async () => {
+  const f = await setup(), id = await f.create("Printer offline");
+  vi.setSystemTime(MORNING);
+  const { version } = (await f.t.query(api.tickets.getTicket, { token: TOKEN.owner, id }))!;
+  await f.t.mutation(api.conversations.send, { token: TOKEN.owner, id, body: "One", more: ["Two", "Three"], requestId: "long", requestReply: true, expectedVersion: version });
+  await f.wait(21_000);
+  await f.wait();
+  const [[{ words: [said] }]] = f.pushed();
+  expect(said.replace(/https:\S+/, "LINK")).toBe(`POS-0001 Printer offline\nOne\n\nTwo\n\nThree\n${texts.answer}: LINK`);
+});
+
 test("a question about a price tells the group only that there is one", async () => {
   const f = await setup(), id = await f.create("Pay by QR");
   const askId = await f.yesNo(id, "OK to start for 8,000 baht?");
-  // As when staff share a plan page that shows what the work costs.
-  await f.t.run(async ({ db }) => {
-    const { projectId } = (await db.get(id))!, { sessionId } = (await db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).first())!;
-    const pageId = await db.insert("ticketPages", {
-      ticketId: id, projectId, requestId: "plan", actorRole: "staff", sessionId: sessionId!, audience: "customer", template: "plan", title: "Pay by QR for 8,000 baht", priced: true,
-      inputDigest: "plan", entryPath: "index.html", folder: "plan", manifest: [], files: [], totalBytes: 0, state: "published", expiresAt: MORNING, createdAt: MORNING, updatedAt: MORNING,
-    });
-    await db.patch(askId, { pageId });
-  });
+  const pageId = await pricedPage(f, id);
+  await f.t.run(({ db }) => db.patch(askId, { pageId }));
   await f.wait(21_000);
   await f.wait();
   const [[question]] = f.pushed();

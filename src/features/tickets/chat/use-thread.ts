@@ -44,7 +44,7 @@ function threadOf({ ticket, role, words, results, complete, outgoing, progress, 
   const entries = [...shown].reverse().map(entryOf);
   const known = new Set(entries.map(entry => entry.id));
   for (const entry of outgoing) if (entry.state !== "sending" && !hasArrived(entry, shown)) for (const message of messagesOf(entry.args, entry.at, entry.quote, outgoingMedia(entry))) {
-    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload }) });
+    if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload, again: Boolean(entry.sent) }) });
   }
   // The text the issue began with is its first message. Staff read it above the chat.
   if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt, name: ticket.sentBy });
