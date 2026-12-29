@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve, join } from "node:path";
 import test from "node:test";
@@ -72,6 +72,35 @@ setInterval(() => {}, 1000);
     assert.equal(readFileSync(join(dir, ".env.local"), "utf8"), "SHARED_SETTINGS=preserve\n");
     assert.equal(existsSync(join(dir, ".env.local.shared-backup")), false);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("local wrapper stops the executors its backends left behind, only in its own checkout", { skip: process.platform !== "darwin" }, async () => {
+  const wrapper = resolve(import.meta.dirname, "../scripts/convex-local.mjs");
+  const dirs = [0, 1].map(() => realpathSync(mkdtempSync(join(tmpdir(), "ticket-local-executor-"))));
+  const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const pids: number[] = [];
+  try {
+    for (const dir of dirs) {
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin/convex"), `#!/usr/bin/env node\n`, { mode: 0o755 });
+      writeFileSync(join(dir, "local.cjs"), "setInterval(() => {}, 1000);\n");
+      // The parent exits at once, as a stopped backend does.
+      const parent = spawnSync(process.execPath, ["-e", `
+        const child = require("node:child_process").spawn(process.execPath, ["local.cjs", "--ipc-path", "test"], { detached: true, stdio: "ignore" });
+        child.unref(); console.log(child.pid);`], { cwd: dir, encoding: "utf8" });
+      pids.push(Number(parent.stdout));
+    }
+    assert.deepEqual(pids.map(alive), [true, true]);
+    const run = spawnSync(process.execPath, [wrapper, "run", "seed:run"], {
+      cwd: dirs[0], encoding: "utf8", env: { ...process.env, PATH: `${join(dirs[0], "bin")}:${process.env.PATH}` },
+    });
+    assert.equal(run.status, 0, run.stderr);
+    for (let i = 0; i < 40 && alive(pids[0]); i++) await new Promise((done) => setTimeout(done, 50));
+    assert.deepEqual(pids.map(alive), [false, true]);
+  } finally {
+    for (const pid of pids) if (alive(pid)) process.kill(pid);
+    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("wrapper refuses deployment overrides and unrecorded reset identities without invoking the CLI", () => {
