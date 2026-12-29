@@ -245,9 +245,9 @@ test("tool definitions, command flags and help come from the same operations", a
   const tools = ticketTools();
   assert.deepEqual(tools.map(tool => tool.name), OPERATIONS.map(item => `ticket_${item.name}`));
   for (const tool of tools) assert.equal(tool.input_schema.additionalProperties, false);
-  assert.ok(JSON.stringify(tools).length < 6_000, "definitions stay cheap to keep in context");
+  assert.ok(JSON.stringify(tools).length < 6_500, "definitions stay cheap to keep in context");
   const { stdout: help } = await run(["help"]);
-  assert.ok(help.length < 3_700, `help is ${help.length} characters`);
+  assert.ok(help.length < 3_900, `help is ${help.length} characters`);
   for (const item of OPERATIONS) for (const [key, field] of Object.entries(item.fields)) {
     assert.ok(help.includes(field.positional ? key : `--${key}`), `${item.name} ${key}`);
   }

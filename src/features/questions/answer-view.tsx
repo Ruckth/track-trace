@@ -123,6 +123,9 @@ function problemText(problem: AskAnswerProblem, question: AskQuestion, copy: Que
 /** Once on screen, so a screen reader starts at the top of the new view. */
 function focusOnMount(node: HTMLElement | null) { node?.focus({ preventScroll: true }); }
 
+/** When the answer that stands was given or last changed. */
+const lastGiven = ({ answeredAt, changedAt }: { answeredAt?: number; changedAt?: number }) => changedAt ?? answeredAt ?? null;
+
 function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConversation, onNext }: Props & { ask: Ask }) {
   const { t, language } = useI18n();
   const copy = useQuestionCopy(), colleagues = useColleagueCopy();
@@ -135,7 +138,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const [at, setAt] = useState(() => stored?.index ?? 0);
   const [saved, setSaved] = useState(stored !== undefined);
   // Of whose answer this form knows. Another one since is a colleague's, and stays until it was read.
-  const given = ask.changedAt ?? ask.answeredAt ?? null;
+  const given = lastGiven(ask);
   const [replaces, setReplaces] = useState(() => stored?.replaces !== undefined ? stored.replaces : stored && !stored.editing ? null : given);
   const [unsent, setUnsent] = useState(stored !== undefined);
   const [noteFor, setNoteFor] = useState<string>();
@@ -220,7 +223,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     setFailure("");
     try {
       const done = await actions.answer({ id: ask.id, answers: list, requestId: request.current.id, replaces });
-      setReplaces(done.changedAt ?? done.answeredAt);
+      setReplaces(lastGiven(done));
       setUnsent(false);
       clearAnswerDraft(customerId, askId);
       forgetAnswer(ask.id);
