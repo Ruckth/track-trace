@@ -343,7 +343,7 @@ test("Today shows what needs you and what the team has, and ticked Tickets chang
     await bar.getByRole("button", { name: tickCopy.en.status, exact: true }).waitFor();
     await expectAccessible(page, "queue with ticked Tickets");
     await bar.getByRole("button", { name: tickCopy.en.status, exact: true }).click();
-    await page.getByRole("menuitem", { name: copy("en", "in_progress"), exact: true }).click();
+    await page.getByRole("menuitem", { name: copy("en", "inProgress"), exact: true }).click();
     const toast = page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: tickCopy.en.changed(2) });
     await toast.waitFor();
     assert.equal((await read(first.id)).status, "in_progress");
