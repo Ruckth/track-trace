@@ -43,10 +43,10 @@ test("a long topic ends between two words, also in Thai", () => {
 test("photos alone are named after the shop, words come first, and the customer's own topic before all", () => {
   const photo = { isVideo: false }, video = { isVideo: true }, draft = { title: "", description: "", items: [] };
   assert.equal(topicOf(draft, "en"), "");
-  assert.equal(topicOf({ ...draft, items: [video, photo] }, "en"), "Photo from the shop");
-  assert.equal(topicOf({ ...draft, items: [video] }, "en"), "Video from the shop");
-  assert.equal(topicOf({ ...draft, items: [photo] }, "th"), "รูปจากร้าน");
-  assert.equal(topicOf({ ...draft, items: [video] }, "th"), "วิดีโอจากร้าน");
+  assert.equal(topicOf({ ...draft, items: [video, photo] }, "en"), "Photo of the problem");
+  assert.equal(topicOf({ ...draft, items: [video] }, "en"), "Video of the problem");
+  assert.equal(topicOf({ ...draft, items: [photo] }, "th"), "รูปของปัญหา");
+  assert.equal(topicOf({ ...draft, items: [video] }, "th"), "วิดีโอของปัญหา");
   assert.equal(topicOf({ ...draft, description: "It stops", items: [photo] }, "en"), "It stops");
   assert.equal(topicOf({ title: " Kitchen printer ", description: "It stops", items: [photo] }, "en"), "Kitchen printer");
 });
