@@ -1,4 +1,7 @@
-/** Staff keep the ready answers, and send one to a chat that asked. What the bot does is in domain/line_ready.ts. */
+/**
+ * Staff keep the ready answers of a Project, and send one to a chat that asked. What the bot does is in
+ * domain/line_ready.ts, and what customers read in the app in guides.ts.
+ */
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -46,24 +49,32 @@ async function pageOf(ctx: Reader, projectId: Id<"projects">, pageId: Id<"ticket
 
 const nameOf = (chat: Doc<"lineChats"> | null) => chat ? chatName(chat) : "LINE";
 
-/** The list on the LINE page, and the questions that wait for somebody. */
+/** How many of the words searched in Guides without a result staff see. */
+const MISSES = 10;
+
+/** The list of a Project, what was searched in vain, and the LINE questions that wait for somebody. */
 export const list = staffQuery({
   name: "line_ready:list", args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
-    if (!await lineTalkEnabled(ctx)) return null;
     await lineProject(ctx, projectId);
+    // Whether a LINE bot can offer them at all.
+    const line = await lineTalkEnabled(ctx) && !!await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", projectId)).first();
     const rows = await answersOf(ctx, projectId).take(ANSWER_LIMITS.kept);
     const answers = await Promise.all(rows.sort((a, b) => a.number - b.number).map(async row => ({
       id: row._id, th: row.th, en: row.en, on: row.on, sent: row.sent, helped: row.helped,
+      inApp: row.inApp === true, appOpened: row.appOpened ?? 0, appHelped: row.appHelped ?? 0,
       ...(row.pageId ? { page: await pageOf(ctx, projectId, row.pageId) } : {}),
     })));
-    const waiting = await ctx.db.query("lineQuestions")
+    const misses = (await ctx.db.query("guideMisses")
+      .withIndex("by_project_shared", q => q.eq("projectId", projectId).eq("shared", true)).order("desc").take(MISSES))
+      .map(row => ({ word: row.word, count: row.count }));
+    const waiting = !line ? [] : await ctx.db.query("lineQuestions")
       .withIndex("by_project_state", q => q.eq("projectId", projectId).eq("state", "waiting").gt("expiresAt", Date.now())).take(30);
     const questions = await Promise.all(waiting.map(async row => ({
       id: row._id, text: (row.text ?? "").slice(0, 120), chat: nameOf(await ctx.db.get(row.chatId)), at: row.createdAt,
       ...(row.again ? { again: true } : {}), ...(row.failed ? { failed: true } : {}),
     })));
-    return { answers, questions };
+    return { line, answers, questions, misses };
   },
 });
 
@@ -172,6 +183,15 @@ export const setOn = staffMutation({
     if (answer.on === on) return;
     if (on && await full(ctx, answer.projectId)) throw new Error("LINE_ANSWER_FULL");
     await ctx.db.patch(id, { on });
+  },
+});
+
+export const setInApp = staffMutation({
+  name: "line_ready:setInApp", args: { id: answerId, inApp: v.boolean() },
+  handler: async (ctx, { id, inApp }) => {
+    const answer = await answerFor(ctx, id);
+    if (answer.removedAt !== undefined) throw new Error("LINE_ANSWER_GONE");
+    await ctx.db.patch(id, { inApp: inApp || undefined });
   },
 });
 

@@ -13,7 +13,7 @@ import { addPlace, handOver, type DroppedFiles } from "@/lib/file-drop";
 import { cn } from "@/lib/utils";
 import { followKeyboard } from "@/lib/visible-area";
 import type { Id } from "@convex/_generated/dataModel";
-import { ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
+import { BookOpen, ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
 import { Component, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useWorkspaceTicket } from "./adapter";
 import { useQuestionCopy } from "@/features/questions/question-copy";
@@ -32,12 +32,14 @@ const CustomerAccount = lazy(() => import("@/components/account-dialogs").then(m
 
 const ListWidthLine = lazy(() => import("./list-width-line").then(module => ({ default: module.ListWidthLine })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
+const GuidesDialog = lazy(() => import("@/features/guides/guides-dialog").then(module => ({ default: module.GuidesDialog })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 
 export function CustomerPortal({ viewer, onLogout }: {
   viewer: { customerId: string; username: string; displayName: string; email?: string | null; clerkManaged?: boolean; needsRecoveryCode: boolean }; onLogout: () => Promise<void>;
 }) {
   const [accountOpen, setAccountOpen] = useState(false);
+  const [guides, setGuides] = useState(false);
   const { t, language } = useI18n();
   const navigation = useWorkspaceNavigation("customer");
   const { ticket, project: requestedProject, selectProject: selectWorkspaceProject } = navigation;
@@ -195,6 +197,7 @@ export function CustomerPortal({ viewer, onLogout }: {
             <DropdownMenuContent align="end" className="w-64 max-w-[var(--available-width)]">
               <p className="break-all px-2.5 py-1.5 text-xs text-muted-foreground">{viewer.displayName} · {viewer.email ?? viewer.username}</p>
               <DropdownMenuItem onClick={() => runToolsMenu(() => setAccountOpen(true))}><UserRound aria-hidden="true" />{t("accountTitle")}</DropdownMenuItem>
+              {project && <DropdownMenuItem onClick={() => runToolsMenu(() => setGuides(true))}><BookOpen aria-hidden="true" />{language === "th" ? "คู่มือ" : "Guides"}</DropdownMenuItem>}
               <DropdownMenuSeparator />
               <LanguageMenuGroup />
               <DropdownMenuSeparator />
@@ -245,6 +248,7 @@ export function CustomerPortal({ viewer, onLogout }: {
       </Suspense>
     </Dialog>
     {!beside && newIssue}
+    {guides && project && <Suspense><GuidesDialog projectId={project._id} close={() => setGuides(false)} /></Suspense>}
     {composer.prompt}{prompt}
     <p role="status" className="sr-only">{sent && <span key={sent}>{t("ticketSubmitted")}</span>}</p>
   </main>;
