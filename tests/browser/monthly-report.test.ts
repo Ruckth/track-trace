@@ -122,7 +122,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
   try {
     const { page, dialog } = first;
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
-    const mine = dialog.getByRole("listitem").filter({ hasText: "Alice" });
+    const mine = dialog.getByRole("listitem").filter({ hasText: "Baan Suan Clinic" });
     await mine.getByText("Also to LINE: Baan Coffee", { exact: true }).waitFor();
     const { version } = (await convex.query(api.tickets.getTicket, { token: staff, id: dropped }))!;
     await convex.mutation(api.tickets.archiveTicket, { token: staff, id: dropped, expectedVersion: version });
@@ -170,7 +170,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
     assert.deepEqual(first.errors, []);
   } finally { await first.context.close(); }
 
-  const report = (await reports()).find(item => item.customer.includes("Alice"))!;
+  const report = (await reports()).find(item => item.customer.includes("Baan Suan Clinic"))!;
   for (const [name, language, viewport] of views) {
     const small = viewport.width < 500;
     const view = await open(await browsers.get(), "customer", language, undefined, { viewport, hasTouch: small, isMobile: small });
