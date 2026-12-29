@@ -68,13 +68,17 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
   const [openedAt] = useState(spoken?._creationTime ?? 0);
 
   /** After anything above or below changed. It runs before the browser paints. */
-  const last = entries.at(-1)?.id, lastSeen = useRef(last);
-  const settle = useCallback((follow: boolean) => {
-    if (!box.current) return;
-    if (follow) place.current = null;
+  const last = entries.at(-1)?.id, lastSeen = useRef(last), hidden = useRef(false);
+  const settle = useCallback((follows: boolean) => {
+    const element = box.current;
+    if (!element) return;
+    if (follows) place.current = null;
+    // A box out of sight cannot scroll. What was asked of it meanwhile is done once it is back.
+    if (!element.clientHeight) { hidden.current = true; return; }
     // Above the end without a place: the reader has just scrolled, and the browser says so in a moment. Then the place is read.
-    if (follow || place.current || Date.now() < gliding.current) keepPlace(box.current, place.current);
-    markStuckDays(box.current);
+    if (follows || hidden.current || place.current || Date.now() < gliding.current) keepPlace(element, place.current);
+    hidden.current = false;
+    markStuckDays(element);
   }, []);
   useLayoutEffect(() => {
     // Whoever reads the end sees what is added there.
