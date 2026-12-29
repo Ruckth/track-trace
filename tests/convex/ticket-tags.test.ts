@@ -1,4 +1,5 @@
 import { identityTest } from "./identity-harness";
+import { ticketSearchFields } from "../../shared/search-pieces";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
@@ -69,7 +70,7 @@ test("each Ticket page or search reads a shared tag once and preserves each Tick
   await t.run(async ({ db }) => {
     await db.delete(missing);
     for (const [index, id] of seed.tickets.slice(0, 3).entries()) {
-      await db.patch(id, { tagIds: tags[index], searchText: "tagprobe" });
+      await db.patch(id, { tagIds: tags[index], ...ticketSearchFields({ title: "tagprobe", description: "" }) });
     }
   });
   const scope = { projectId: seed.projects[0].id, lifecycle: "active" as const };

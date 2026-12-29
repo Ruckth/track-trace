@@ -99,6 +99,7 @@ import type * as domain_t3_keys from "../domain/t3_keys.js";
 import type * as domain_tags from "../domain/tags.js";
 import type * as domain_ticket_assignment from "../domain/ticket_assignment.js";
 import type * as domain_ticket_notes from "../domain/ticket_notes.js";
+import type * as domain_ticket_search from "../domain/ticket_search.js";
 import type * as domain_tickets from "../domain/tickets.js";
 import type * as domain_turn from "../domain/turn.js";
 import type * as domain_worker_host from "../domain/worker_host.js";
@@ -185,6 +186,7 @@ import type * as ticket_keys from "../ticket_keys.js";
 import type * as ticket_notes from "../ticket_notes.js";
 import type * as ticket_requests from "../ticket_requests.js";
 import type * as ticket_routing from "../ticket_routing.js";
+import type * as ticket_search from "../ticket_search.js";
 import type * as tickets from "../tickets.js";
 import type * as uploads from "../uploads.js";
 
@@ -286,6 +288,7 @@ declare const fullApi: ApiFromModules<{
   "domain/tags": typeof domain_tags;
   "domain/ticket_assignment": typeof domain_ticket_assignment;
   "domain/ticket_notes": typeof domain_ticket_notes;
+  "domain/ticket_search": typeof domain_ticket_search;
   "domain/tickets": typeof domain_tickets;
   "domain/turn": typeof domain_turn;
   "domain/worker_host": typeof domain_worker_host;
@@ -372,6 +375,7 @@ declare const fullApi: ApiFromModules<{
   ticket_notes: typeof ticket_notes;
   ticket_requests: typeof ticket_requests;
   ticket_routing: typeof ticket_routing;
+  ticket_search: typeof ticket_search;
   tickets: typeof tickets;
   uploads: typeof uploads;
 }>;
