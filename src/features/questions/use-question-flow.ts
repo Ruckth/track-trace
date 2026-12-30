@@ -1,3 +1,5 @@
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { useEffect, useRef, useState } from "react";
 import type { AskAnswer, AskAnswerProblem } from "../../../shared/customer-asks";
 import { collectAnswers, fillRecommended, firstProblem, shouldAdvance, type Answers } from "./answer-logic";

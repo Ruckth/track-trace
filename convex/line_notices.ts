@@ -18,6 +18,7 @@ import {
 import { coveredBy } from "./domain/line_notice_promise";
 import { copyNamed, reserveCopy, UNUSED_COPY_MS } from "./domain/chat_pictures";
 import { dropPicture, inApp, NEWS_AUDIENCE, NEWS_DAYS } from "./domain/news";
+import { readOnce } from "./domain/read_once";
 import { mediaFilesHost, storeChatFile } from "./domain/media_files";
 import { CHAT_PICTURE_BYTES, CHAT_PICTURE_SIDE } from "../shared/chat-picture";
 import { assertPreparedRaster } from "../shared/raster-structure";
@@ -438,7 +439,10 @@ export const start = internalJobAction({
   },
 });
 
-/** The latest eight, and older news that the app still shows, newest first. */
+/**
+ * The latest eight and older news that the app still shows are listed, newest first. Up to fifty others between them
+ * come along unlisted, because the news that an older one promised can be among them.
+ */
 async function latestAndInApp(ctx: QueryCtx, projectId: Id<"projects">) {
   const notices = () => ctx.db.query("lineNotices"), now = Date.now();
   const [latest, shown] = await Promise.all([
@@ -446,8 +450,12 @@ async function latestAndInApp(ctx: QueryCtx, projectId: Id<"projects">) {
     notices().withIndex("by_app", q => q.eq("projectId", projectId).gt("appAt", now - NEWS_DAYS * 24 * 60 * 60_000)).order("desc").take(50),
   ]);
   const listed = new Set(latest.map(row => row._id));
-  const older = shown.filter(row => inApp(row, now) && !listed.has(row._id)).sort((a, b) => b._creationTime - a._creationTime);
-  return [...latest, ...older];
+  const older = shown.filter(row => inApp(row, now) && !listed.has(row._id));
+  for (const row of older) listed.add(row._id);
+  const others = older.length ? (await notices().withIndex("by_project", q => q.eq("projectId", projectId)
+    .gte("createdAt", Math.min(...older.map(row => row.createdAt))).lte("createdAt", latest[latest.length - 1].createdAt)).order("desc").take(50))
+    .filter(row => row.kind === "problem" && !listed.has(row._id)) : [];
+  return [...latest, ...[...older, ...others].sort((a, b) => b._creationTime - a._creationTime)].map(notice => ({ notice, listed: listed.has(notice._id) }));
 }
 
 /** The last notices of a Project, newest first, with what became of each group's line. */
@@ -460,14 +468,16 @@ export const list = staffQuery({
       latestAndInApp(ctx, projectId),
     ]);
     const now = Date.now(), newer = new Set<Id<"lineChats">>(), items = [];
-    for (const current of notices) {
+    // Every notice names the same groups again.
+    const chatOnce = readOnce((id: Id<"lineChats">) => ctx.db.get(id));
+    for (const { notice: current, listed } of notices) {
       const rows = await rowsOf(ctx, current._id);
-      const chats = await Promise.all(rows.map(async row => {
-        const chat = await ctx.db.get(row.chatId);
+      const chats = !listed ? [] : await Promise.all(rows.map(async row => {
+        const chat = await chatOnce(row.chatId);
         return { rowId: row._id, name: chat ? chatName(chat) : "", state: row.state, endState: row.endState,
           retry: retryable(current, row, now) !== undefined };
       }));
-      items.push({
+      if (listed) items.push({
         noticeId: current._id, kind: current.kind, createdAt: current.createdAt, sentAt: current.sendAt === undefined ? current.wordsAt : undefined,
         text: current.textTh ?? current.textEn, nextAt: current.nextAt, endedAt: current.endedAt,
         title: current.titleTh ?? current.titleEn, app: current.app === true,

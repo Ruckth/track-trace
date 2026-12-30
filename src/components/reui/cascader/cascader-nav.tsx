@@ -275,9 +275,8 @@ function CascaderInput({
   const backVisible = showBack && mode === "drill" && path.length > 0
 
   const hintId = `${baseId}-hint`
-  // Base UI names no list while inline; columns mode moves the real listbox to
-  // the deepest panel, which is the `path.length` one.
-  const listId = `${baseId}-column-${mode === "columns" ? path.length : 0}`
+  // Base UI names no list while inline.
+  const listId = `${baseId}-column-0`
 
   // The direction the HINT is worded for. `handleKeyDown` re-reads
   // `isCascaderRtl` per keystroke; this is text on screen before any key, so
@@ -353,8 +352,7 @@ function CascaderInput({
       if (!row.branch) return
       event.preventDefault()
       if (!row.expanded) {
-        // `navigate`, not `toggleExpanded`: it waits for an unloaded branch's
-        // children, so the keyboard path in matches the expander.
+        // `navigate`, as the expander does.
         navigate(row.node)
         return
       }
@@ -396,7 +394,7 @@ function CascaderInput({
     // ArrowDown at the END of the list hands real focus to the pinned footer,
     // the key a combobox is actually navigated with; Tab still works and still
     // skips the scroll area. An EMPTY list hands off at once, and the footer
-    // owns the way back. Counted from state, so a windowed list still answers.
+    // owns the way back. Counted from state.
     if (event.key === "ArrowDown" && !event.altKey) {
       const rowCount = mode === "tree" ? treeRows.length : renderedItems.length
       const lastValue =

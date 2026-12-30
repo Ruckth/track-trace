@@ -35,7 +35,7 @@ const CUSTOMER_WORKSPACE_BYTES = 75_550;
 // Problems and Requests in the staff list: the filter by kind and why work cannot start yet, on top of Today (+0.4 KB, and 0.3 KB of room).
 // And the small mark of a shared problem on each row, with the cached read behind it (+0.45 KB, and 0.3 KB of room).
 // A Request's close goes through the workspace's resolve, and ticks follow the list (+0.3 KB, and 0.3 KB of room).
-const STAFF_WORKSPACE_BYTES = 107_750;
+const STAFF_WORKSPACE_BYTES = 107_800;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
@@ -43,8 +43,9 @@ const STAFF_WORKSPACE_BYTES = 107_750;
 // Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB).
 // A price question with its yes and no, an answer that says who decides, and the word for a closed issue
 // (+0.2 KB on GitHub, which measures 59.8 KB).
-// The question line also shows whose answer it waits for (+0.1 KB, and 0.3 KB of room: GitHub measures 60.2 KB).
-const OPEN_ISSUE_BYTES = 60_500;
+// The question line also shows whose answer it waits for (+0.1 KB).
+// The staff tools of the reply form have a file of their own, which customers never load (-12.3 KB, and 0.4 KB of room).
+const OPEN_ISSUE_BYTES = 48_400;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

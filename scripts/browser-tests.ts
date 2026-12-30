@@ -88,6 +88,7 @@ async function main() {
           "tests/browser/customers.test.ts",
           "tests/browser/closing.test.ts",
           "tests/browser/again.test.ts",
+          "tests/browser/answer-screen.test.ts",
           "tests/browser/line.test.ts",
           "tests/browser/line-notices.test.ts",
           "tests/browser/line-answers.test.ts",

@@ -68,8 +68,6 @@ const KNOWN_SKIPS = new Set([
   "src/components/media-slides.tsx::VideoSlide",
   "src/components/media-upload.tsx::MediaUploadField",
   "src/components/media-viewer.tsx::MediaViewer",
-  "src/components/reui/cascader/cascader-async.tsx::useCascaderLoader",
-  "src/components/reui/cascader/cascader-virtual.tsx::useCascaderVirtualizer",
   "src/components/reui/cascader/cascader.tsx::Cascader",
   "src/components/reui/filters/filters-editors.tsx::useFilterOptions",
   "src/components/reui/filters/filters.tsx::Filters",

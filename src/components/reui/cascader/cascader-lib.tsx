@@ -10,19 +10,12 @@ import type {
 /** Root level key in `childrenOf`. NUL-prefixed so no real value collides. */
 export const CASCADER_ROOT_KEY = "\u0000root"
 
-/**
- * Paging pseudo-node prefix. Written as an escape sequence, not a raw 0x00
- * byte: a literal NUL makes this module read as binary and `grep -I` skips it.
- */
-export const CASCADER_MORE_PREFIX = "\u0000more:"
-
 /* -------------------------------------------------------------------------- */
 /*                                Scroll layout                               */
 /* -------------------------------------------------------------------------- */
 
 /**
- * The four scroll classes. In the lib because `cascader-columns.tsx` needs them
- * too and must not import `cascader.tsx`. Shell > bound > scrollport > rows.
+ * The four scroll classes. Shell > bound > scrollport > rows.
  */
 
 /**
@@ -132,33 +125,6 @@ export function isCascaderRtl(element: Element, provided: string): boolean {
   )
 }
 
-/**
- * The paging row as a REAL node, not a DOM-only row after the list: every index
- * Base UI hands out indexes the RENDERED array, so a DOM-only row shifts them.
- */
-export function createCascaderMoreNode<T = unknown>(
-  parentKey: string,
-  loadedCount = 0
-): CascaderNode<T> {
-  return {
-    value: `${CASCADER_MORE_PREFIX}${parentKey}`,
-    // Empty on purpose: a typeahead letter must never reach the paging row.
-    label: "",
-    // Feeds the row's "Loading more..." wording, with no second prop to thread.
-    count: loadedCount,
-  }
-}
-
-export function isCascaderMoreNode<T>(node: CascaderNode<T>): boolean {
-  return node.value.startsWith(CASCADER_MORE_PREFIX)
-}
-
-/** The level key a paging pseudo-node belongs to, or `null` for a real node. */
-export function getCascaderMoreParent<T>(node: CascaderNode<T>): string | null {
-  if (!isCascaderMoreNode(node)) return null
-  return node.value.slice(CASCADER_MORE_PREFIX.length)
-}
-
 /** Either input shape into one index. Cycle-guarded depths; first wins. */
 export function buildCascaderIndex<T = unknown>(
   items: readonly CascaderNode<T>[] | undefined,
@@ -255,97 +221,6 @@ export function buildCascaderIndex<T = unknown>(
   }
 }
 
-/**
- * Folds loaded pages into an index built from `items`, so a re-render with a
- * new `items` array keeps what the user drilled into. Static `items` wins;
- * `detached` is `byValue` ONLY, or deep search doubles it and `childrenOf` lies.
- */
-export function mergeCascaderIndex<T = unknown>(
-  base: CascaderIndex<T>,
-  pages: ReadonlyMap<string, readonly CascaderNode<T>[]>,
-  detached?: ReadonlyMap<string, CascaderNode<T>>
-): CascaderIndex<T> {
-  // Identity stability: every downstream `useMemo` is keyed on this index.
-  if (pages.size === 0 && !detached?.size) return base
-
-  const byValue = new Map(base.byValue)
-  const childrenOf = new Map(base.childrenOf)
-  const parentOf = new Map(base.parentOf)
-  const depthOf = new Map(base.depthOf)
-
-  // Copy-on-write per bucket: only levels that got a page pay for a new array.
-  const copied = new Set<string>()
-  const append = (parentKey: string, node: CascaderNode<T>) => {
-    let bucket = childrenOf.get(parentKey)
-    if (!copied.has(parentKey)) {
-      bucket = bucket ? bucket.slice() : []
-      childrenOf.set(parentKey, bucket)
-      copied.add(parentKey)
-    }
-    bucket!.push(node)
-  }
-
-  const insert = (parentKey: string, nodes: readonly CascaderNode<T>[]) => {
-    for (const node of nodes) {
-      if (byValue.has(node.value)) continue
-      byValue.set(node.value, node)
-      parentOf.set(
-        node.value,
-        parentKey === CASCADER_ROOT_KEY ? null : parentKey
-      )
-      append(parentKey, node)
-      if (node.children?.length) insert(node.value, node.children)
-    }
-  }
-
-  for (const [parentKey, nodes] of pages) insert(parentKey, nodes)
-
-  for (const value of byValue.keys()) {
-    if (depthOf.has(value)) continue
-    let depth = 0
-    let cursor = parentOf.get(value) ?? null
-    const seen = new Set<string>([value])
-    while (cursor != null && !seen.has(cursor)) {
-      seen.add(cursor)
-      depth += 1
-      cursor = parentOf.get(cursor) ?? null
-    }
-    depthOf.set(value, depth)
-  }
-
-  const roots = childrenOf.get(CASCADER_ROOT_KEY) ?? []
-
-  // Depth first over the MERGED tree, so `all` keeps document order.
-  const all: CascaderNode<T>[] = []
-  const visited = new Set<string>()
-  const walk = (nodes: readonly CascaderNode<T>[]) => {
-    for (const node of nodes) {
-      if (visited.has(node.value)) continue
-      visited.add(node.value)
-      all.push(node)
-      const children = childrenOf.get(node.value)
-      if (children?.length) walk(children)
-    }
-  }
-  walk(roots)
-
-  // A page whose parent never arrived stays searchable rather than vanishing.
-  for (const [value, node] of byValue) {
-    if (visited.has(value)) continue
-    visited.add(value)
-    all.push(node)
-  }
-
-  if (detached) {
-    for (const [value, node] of detached) {
-      if (byValue.has(value)) continue
-      byValue.set(value, node)
-    }
-  }
-
-  return { byValue, childrenOf, parentOf, depthOf, roots, all }
-}
-
 /** Children of `parent`, or the root level when `parent` is nullish. */
 export function getCascaderChildren<T>(
   index: CascaderIndex<T>,
@@ -354,7 +229,7 @@ export function getCascaderChildren<T>(
   return index.childrenOf.get(parent ?? CASCADER_ROOT_KEY) ?? []
 }
 
-/** A branch has known children, or `hasChildren` for an unfetched level. */
+/** A branch has known children, or says so with `hasChildren`. */
 export function isCascaderBranch<T>(
   index: CascaderIndex<T>,
   node: CascaderNode<T>
@@ -378,9 +253,6 @@ export function isCascaderSelectable<T>(
   node: CascaderNode<T>,
   selectable: CascaderSelectable<T>
 ): boolean {
-  // Before the branches a consumer controls: `selectable="any"` says yes to
-  // every node, and committing the paging row would select a level's name.
-  if (isCascaderMoreNode(node)) return false
   if (node.disabled) return false
   // A disabled ANCESTOR refuses the whole subtree: `searchCascaderDeep` still
   // surfaces children of a branch the UI will not let anyone open.
@@ -398,7 +270,7 @@ export function isCascaderSelectable<T>(
   return !isCascaderBranch(index, node)
 }
 
-/** Ancestor chain for `value`, root first. Empty while async data loads. */
+/** Ancestor chain for `value`, root first. Empty for a value not listed. */
 export function getCascaderPath<T>(
   index: CascaderIndex<T>,
   value: string | null | undefined
@@ -512,24 +384,14 @@ export function searchCascaderDeep<T>(
   return results
 }
 
-/**
- * Flattens the tree into tree mode's visible rows. A `sentinels` paging row
- * COUNTS as a sibling in `aria-setsize`: it holds an index of its own.
- */
+/** Flattens the tree into tree mode's visible rows. */
 export function flattenCascaderTree<T>(
   index: CascaderIndex<T>,
-  expanded: ReadonlySet<string>,
-  sentinels?: ReadonlySet<string>
+  expanded: ReadonlySet<string>
 ): CascaderFlatNode<T>[] {
   const rows: CascaderFlatNode<T>[] = []
 
-  const walk = (
-    nodes: readonly CascaderNode<T>[],
-    parentKey: string,
-    depth: number
-  ) => {
-    const sentinel = sentinels?.has(parentKey) ?? false
-    const setSize = nodes.length + (sentinel ? 1 : 0)
+  const walk = (nodes: readonly CascaderNode<T>[], depth: number) => {
     for (let i = 0; i < nodes.length; i += 1) {
       const node = nodes[i]
       const branch = isCascaderBranch(index, node)
@@ -539,26 +401,16 @@ export function flattenCascaderTree<T>(
         depth,
         branch,
         expanded: isExpanded,
-        setSize,
+        setSize: nodes.length,
         posInSet: i + 1,
       })
       if (isExpanded) {
-        walk(index.childrenOf.get(node.value) ?? [], node.value, depth + 1)
+        walk(index.childrenOf.get(node.value) ?? [], depth + 1)
       }
-    }
-    if (sentinel) {
-      rows.push({
-        node: createCascaderMoreNode<T>(parentKey, nodes.length),
-        depth,
-        branch: false,
-        expanded: false,
-        setSize,
-        posInSet: setSize,
-      })
     }
   }
 
-  walk(index.roots, CASCADER_ROOT_KEY, 0)
+  walk(index.roots, 0)
   return rows
 }
 
@@ -601,10 +453,7 @@ export function collapseCascaderPath<T>(
 /*                              Cascade selection                             */
 /* -------------------------------------------------------------------------- */
 
-/**
- * Every LOADED node under `value`, root first. Reaching an unfetched descendant
- * would mean a network request per level of the subtree on every selection.
- */
+/** Every node under `value`, root first. */
 export function collectCascaderSubtree<T>(
   index: CascaderIndex<T>,
   value: string
@@ -626,9 +475,9 @@ export function collectCascaderSubtree<T>(
 }
 
 /**
- * Toggles `value` with its loaded subtree, then reconciles ancestors. One flat
+ * Toggles `value` with its subtree, then reconciles ancestors. One flat
  * array, no hidden "checked" state: a branch is in the selection exactly when
- * every selectable loaded child of it is, which keeps a row's checked state an
+ * every selectable child of it is, which keeps a row's checked state an
  * O(1) lookup. Nodes `isSelectable` rejects are skipped down AND ignored up,
  * the pressed node excepted.
  */
@@ -642,7 +491,7 @@ export function applyCascadeSelection<T>(
   const next = new Set(selected)
   const subtree = collectCascaderSubtree(index, value)
 
-  // An unknown value still toggles itself, so an early async selection lands.
+  // An unknown value still toggles itself, so a selection made before its node is listed lands.
   if (subtree.length === 0) {
     if (select) next.add(value)
     else next.delete(value)

@@ -22,11 +22,6 @@ export const CASCADER_LABELS: CascaderLabels = {
   search: (parentLabel) =>
     parentLabel ? `Search ${parentLabel}...` : "Search...",
   back: "Back",
-  loading: "Loading...",
-  loadingMore: "Loading more...",
-  loadMore: "Load more",
-  error: "Could not load items.",
-  retry: "Retry",
   empty: "No results found.",
   selectedCount: (count) => `${count} selected`,
   breadcrumbLabel: "Breadcrumb",
@@ -36,9 +31,6 @@ export const CASCADER_LABELS: CascaderLabels = {
   rootLevel: ROOT_LEVEL,
   itemCount,
   branchAffordance: "submenu",
-  selectedState: "selected",
-  partiallySelectedState: "partially selected",
-  columnsLabel: "Levels",
   actionsLabel: "Actions",
   submenuAffordance: "opens a menu",
   panelLabel: "Options",
@@ -50,9 +42,6 @@ export const CASCADER_LABELS: CascaderLabels = {
     const back = dir === "rtl" ? "Right" : "Left"
     if (mode === "tree") {
       return `Use the ${open} Arrow key to expand and the ${back} Arrow key to collapse.`
-    }
-    if (mode === "columns") {
-      return `Use the ${open} Arrow key to open the next column and the ${back} Arrow key to go back.`
     }
     return `Use the ${open} Arrow key to open a branch and the ${back} Arrow key to go back.`
   },
@@ -67,7 +56,6 @@ export const CASCADER_LABELS: CascaderLabels = {
   maxReachedAnnouncement: (max) => `Selection limit of ${max} reached`,
   cascadeAnnouncement: (label, count, selecting) =>
     `${label} ${selecting ? "selected" : "deselected"}, ${itemCount(count)} followed`,
-  searchingAnnouncement: "Searching...",
 }
 
 /**

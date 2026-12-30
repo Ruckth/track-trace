@@ -1,4 +1,6 @@
 /** A price is one decision: what for how much, then yes or no. */
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { Field } from "@/components/ui/field";
 import { Notice } from "@/components/ui/notice";
 import { Textarea } from "@/components/ui/textarea";

@@ -78,7 +78,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
   mayAdd?: boolean;
   autoFocus?: boolean;
   /** Not offered, such as the customer somebody is moved away from. */
-  except?: Id<"businesses">;
+  except?: readonly Id<"businesses">[];
 }) {
   const { t } = useI18n();
   const copy = useCustomersCopy();
@@ -98,14 +98,14 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
   const unlisted = value?.businessId && customers && !customers.some(row => row.businessId === value.businessId) ? value.name : "";
   const found = useCustomersFound(projectId, search || unlisted);
   const all = withFound(customers ?? [], found ?? []);
-  const here = findCustomers(all, typed).filter(row => row.businessId !== except);
+  const here = findCustomers(all, typed).filter(row => !except?.includes(row.businessId));
   /** A list this long may not have everybody, so nobody is offered as new before the server has looked. */
   const partial = (customers?.length ?? 0) >= CUSTOMERS_LIMIT.list;
   const key = businessNameKey(typed), named = (row: { name: string }) => businessNameKey(row.name) === key;
   const others = key && search ? elsewhere ?? [] : [];
   const offered: Item[] = !customers ? waiting : [
     ...here.map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" as const })),
-    ...others.filter(row => row.businessId !== except).map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: [], kind: "elsewhere" as const })),
+    ...others.filter(row => !except?.includes(row.businessId)).map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: [], kind: "elsewhere" as const })),
     ...(mayAdd && key && !all.some(named) && !others.some(named) && (!partial || found !== undefined && search === typed.trim()) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
   ];
   // Not found is not said while the server still looks.
@@ -120,7 +120,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
   /** Takes the only one of exactly this name, once it is known that nobody else has it. */
   function chooseTyped() {
     const row = onlyCalled(all, typed);
-    if (!known || !row || row.businessId === except || mayAdd && elsewhere?.some(named)) return false;
+    if (!known || !row || except?.includes(row.businessId) || mayAdd && elsewhere?.some(named)) return false;
     choose({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" });
     return true;
   }

@@ -67,16 +67,20 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
   const read = useFreshTicket();
   // While a change is on its way its rows leave by it, so nothing is looked for then.
   const gone = busy || list.loading ? [] : ticked.filter(item => !list.rows.some(row => row._id === item._id));
-  const dropLeft = useEffectEvent(async (current: () => boolean) => {
+  const findLeft = async () => {
     // A list that has more further down may only hide a Ticket. One that is as it was ticked stays.
-    const left = list.complete ? gone : (await Promise.all(gone.map(async item => {
+    if (list.complete) return gone;
+    return (await Promise.all(gone.map(async item => {
       const now = await read(item.projectId, item._id).catch(() => undefined);
       return now === undefined || now?.lifecycle === "active" && now.version === item.version ? [] : [item];
     }))).flat();
-    if (!left.length || !current()) return;
+  };
+  // Takes them from what is ticked by now, which may not be what was ticked when the reading began.
+  const untick = useEffectEvent((left: TicketSummary[]) => {
     onTicks(ticked.filter(item => !left.some(other => other._id === item._id)));
     toast.info(copy.left(left.map(item => formatTicketNumber(item.ticketNumber, item.projectKey)).join(", ")));
   });
+  const dropLeft = useEffectEvent((current: () => boolean) => findLeft().then(left => { if (left.length && current()) untick(left); }));
   // Kept as listed, so that one a page hides for a moment is not taken for changed.
   const keep = useEffectEvent(() => onTicks(ticked));
   const versions = ticked.map(item => `${item._id}@${item.version}`).join();

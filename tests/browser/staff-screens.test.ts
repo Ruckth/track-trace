@@ -4,6 +4,7 @@ import { after, test as nodeTest } from "node:test";
 import type { Page } from "playwright";
 import { capture, newContext } from "../../scripts/browser-evidence";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
+import { noticeCopy } from "../../src/features/line/notice-copy";
 import { customersCopy } from "../../src/features/customers/customers-copy";
 import { quoteStaffCopy } from "../../src/features/quotes/staff-copy";
 import { stepCopy } from "../../src/lib/step-copy";
@@ -141,6 +142,26 @@ test("with more further down, a ticked Ticket that was changed out of sight is u
   await page.getByText(tickCopy.en.ticked(1), { exact: true }).waitFor();
 });
 
+test("a tick taken back while a Ticket out of sight is read stays off", async open => {
+  const page = await open("view=queue&more");
+  let answer = () => {};
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  await page.route("**/api/query", async route => {
+    await answered;
+    await route.fulfill({ json: { status: "success", logLines: [], value: { status: "acknowledged", lifecycle: "active", version: 2 } } });
+  });
+  await tickBoth(page);
+  const read = page.waitForRequest("**/api/query");
+  await second(page);
+  await read;
+  await page.getByRole("checkbox", { name: `Tick ${reference(1)}` }).uncheck();
+  answer();
+  await page.getByText(tickCopy.en.left(reference(2))).waitFor();
+  // Nothing is ticked any more, so the bar is gone.
+  await page.getByRole("group", { name: tickCopy.en.together }).waitFor({ state: "detached" });
+  assert.equal(await page.getByRole("checkbox", { name: `Tick ${reference(1)}` }).isChecked(), false);
+});
+
 test("planning the offered day twice in a row writes once", async open => {
   const page = await open("ticket&agreed");
   const plan = page.getByRole("button", { name: new RegExp(`^${quoteStaffCopy.en.planDay("")}`) });
@@ -155,6 +176,19 @@ test("signing out forgets the words typed for all", async open => {
   await page.getByRole("button", { name: copy("en", "queueMore"), exact: true }).click();
   await page.getByRole("menuitem", { name: copy("en", "signOut") }).click();
   await page.waitForFunction(() => !window.sameWords.has("shared-1"));
+});
+
+test("a customer chosen for news is not offered again, also one that only the search finds", async open => {
+  const page = await open("case=news");
+  await page.getByRole("button", { name: noticeCopy.en.writeNews }).click();
+  await page.getByRole("button", { name: noticeCopy.en.chosen, exact: true }).click();
+  const field = page.getByRole("combobox", { name: noticeCopy.en.who }), found = page.getByRole("option", { name: "Far Clinic" });
+  await field.fill("Far");
+  await found.click();
+  await page.getByText(noticeCopy.en.chosenCount(1), { exact: true }).waitFor();
+  await field.fill("Far");
+  await page.getByText(customersCopy.en.noMatch).waitFor();
+  assert.equal(await found.count(), 0);
 });
 
 test("the customer list's arrow takes a finger on a phone", async open => {

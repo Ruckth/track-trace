@@ -205,7 +205,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
       {onOpenNext && !typing && !state.description && (answered || given.length > 0) && customerTicketState(ticket) !== "your_turn"
         && <NextIssue projectId={ticket.projectId} ticketId={ticket._id} onOpen={onOpenNext} />}
       <ConnectionLine />
-      <TicketReplyForm draft={draft} state={state} ticket={ticket} role="customer" writable={writable} divided={false} textarea={textarea} send={send} post={post} onTheWay={onTheWay}
+      <TicketReplyForm draft={draft} state={state} ticket={ticket} writable={writable} divided={false} textarea={textarea} send={send} post={post} onTheWay={onTheWay}
         needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer}
         typing={typing} camera={ChatCamera} onCamera={computer || camera ? undefined : () => { itemsBefore.current = state.items.length; setBigger(false); setCamera("full"); }}
         bigger={large} onBigger={setBigger} notFixed={notFixed && !thread.needsAnswer} />

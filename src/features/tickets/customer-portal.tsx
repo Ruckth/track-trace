@@ -11,6 +11,7 @@ import { DraftStrip } from "./ticket-composer-lazy";
 import { useI18n } from "@/lib/i18n";
 import { addPlace, handOver, type DroppedFiles } from "@/lib/file-drop";
 import { cn } from "@/lib/utils";
+import { useMediaQuery } from "@/lib/use-media-query";
 import { followKeyboard } from "@/lib/visible-area";
 import type { Id } from "@convex/_generated/dataModel";
 import { BookOpen, ChevronRight, KeyRound, LogOut, PenLine, Plus, UserRound } from "lucide-react";
@@ -31,7 +32,8 @@ import { MEDIA_POLICY } from "../../../shared/ticket-contracts";
 const CustomerAccount = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.CustomerAccount })));
 
 const ListWidthLine = lazy(() => import("./list-width-line").then(module => ({ default: module.ListWidthLine })));
-const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
+const FileDropGate = lazy(() => import("@/components/file-drop-gate").then(module => ({ default: module.FileDropGate })));
+const loadFileDrop = () => import("./file-drop").then(module => module.FileDrop);
 const GuidesDialog = lazy(() => import("@/features/guides/guides-dialog").then(module => ({ default: module.GuidesDialog })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 
@@ -114,6 +116,8 @@ export function CustomerPortal({ viewer, onLogout }: {
   }
   // A page of an issue covers both, so there the form is a window of its own.
   const beside = useFormBeside() && !navigation.page, formBeside = beside && composer.open;
+  // A phone shows no line between list and chat and has no keyboard for the rows, so it never fetches them.
+  const lineUsed = useMediaQuery("(min-width: 1024px), (any-pointer: fine)");
   /** The list stays usable beside the form. What it opens takes the place of the form, which keeps its words. */
   const instead = async (go: () => void) => {
     if (formBeside) await composer.leave();
@@ -181,7 +185,7 @@ export function CustomerPortal({ viewer, onLogout }: {
   // Below that the list is the page, so the browser's address bar can fold away, and an open issue covers it.
   return <main ref={frame} data-frame={ticket ? "issue" : "list"} className={cn("max-lg:min-h-screen lg:fixed lg:inset-x-0 lg:top-[var(--visible-top,0px)] lg:grid lg:h-[var(--visible-height,100dvh)] lg:overflow-hidden",
     "lg:grid-cols-[clamp(280px,var(--list,clamp(300px,37vw,480px)),50vw)_1px_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]")}>
-    <Suspense><FileDrop /></Suspense>
+    <Suspense><FileDropGate load={loadFileDrop} /></Suspense>
     <a href={ticket ? "#customer-ticket-detail" : "#customer-results-heading"} onClick={event => {
       const heading = document.querySelector<HTMLElement>(event.currentTarget.hash) ?? document.getElementById("customer-tickets-heading");
       if (!heading) return;
@@ -232,7 +236,7 @@ export function CustomerPortal({ viewer, onLogout }: {
         </ProjectTicketsBoundary>
       </div>
     </div>
-    <Suspense fallback={<div className="bg-border max-lg:hidden" />}><ListWidthLine controls="customer-list" /></Suspense>
+    {lineUsed && <Suspense fallback={<div className="bg-border max-lg:hidden" />}><ListWidthLine controls="customer-list" /></Suspense>}
     <div className={cn("relative min-w-0", !ticket && "max-lg:hidden")}>
       <div inert={formBeside} className="lg:h-full">
       {!ticket && <p className="grid h-full place-content-center p-6 text-center text-sm text-muted-foreground print:hidden">{t("chooseIssue")}</p>}
