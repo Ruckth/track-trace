@@ -56,8 +56,8 @@ test("Thai is the default persisted language and English is retained", () => {
 });
 
 test("translations interpolate in Thai and English", () => {
-  assert.equal(translate("th", "loadedTickets", { count: 3 }), "โหลดแล้ว 3 Ticket");
-  assert.equal(translate("en", "loadedTickets", { count: 3 }), "3 Tickets loaded");
+  assert.equal(translate("th", "noteListCount", { count: 3 }), "หมายเหตุ (3)");
+  assert.equal(translate("en", "noteListCount", { count: 3 }), "Notes (3)");
   assert.equal(translate("th", "description"), "รายละเอียด (ไม่บังคับ)");
   assert.equal(translate("en", "description"), "Description (optional)");
   assert.equal(translate("th", "noDescription"), "ไม่มีรายละเอียด");

@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { useState } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { statusMeta } from "@/components/ticket-status";
 import { Button } from "@/components/ui/button";
@@ -10,8 +9,10 @@ import { Loading } from "@/components/ui/loading";
 import { Notice } from "@/components/ui/notice";
 import { Rows } from "@/components/ui/section";
 import { useI18n } from "@/lib/i18n";
-import { useSameActions, useSameOffers, type SameOffer } from "./adapters/convex";
+import { useSettled } from "@/lib/utils";
+import { useSameOffers, type SameOffer } from "./adapters/convex";
 import { useSameCopy } from "./same-copy";
+import { useJoinSame } from "./use-join-same";
 
 /** Up to five that look alike, and a search. A person always chooses. */
 export function SamePicker({ ticketId, sharedId, onDone }: {
@@ -21,13 +22,10 @@ export function SamePicker({ ticketId, sharedId, onDone }: {
   onDone: (sharedId: Id<"sharedProblems">) => void;
 }) {
   const copy = useSameCopy(), { t } = useI18n();
-  const [typed, setTyped] = useState(""), [search, setSearch] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setSearch(typed.trim()), 300);
-    return () => clearTimeout(timer);
-  }, [typed]);
+  const [typed, setTyped] = useState("");
+  const search = useSettled(typed, 300).trim();
   const offers = useSameOffers(ticketId, search);
-  const { join, leave } = useSameActions();
+  const join = useJoinSame();
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
 
   async function choose(offer: SameOffer) {
@@ -39,7 +37,6 @@ export function SamePicker({ ticketId, sharedId, onDone }: {
       : { ticketId: offer.kind === "ticket" ? offer.ticketId : ticketId, with: { sharedId } };
     try {
       const done = await join(args);
-      if (done.added.length) toast.success(copy.put, { action: { label: copy.undo, onClick: () => { void leave({ ticketIds: done.added }).catch(failure => toast.error(copy.say(failure))); } } });
       onDone(done.sharedId);
     } catch (failure) { setError(copy.say(failure)); }
     setBusy(false);

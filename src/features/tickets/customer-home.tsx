@@ -17,7 +17,7 @@ import { YesNoButtons } from "@/features/questions/yes-no-buttons";
 import { useI18n } from "@/lib/i18n";
 import type { DroppedFiles } from "@/lib/file-drop";
 import type { ProjectSummary } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, useSettled } from "@/lib/utils";
 import { isTicketSearchWithinLimits, type TicketSummary } from "../../../shared/ticket-contracts";
 import { customerTicketState } from "../../../shared/ticket-state";
 import { useCustomerTickets, useCustomerTicketSearch } from "./adapter";
@@ -72,12 +72,7 @@ export function CustomerHome({ project, email, onNewTicket, selectedId, query, o
   const text = query.trim();
   const searching = text.length > 0;
   const invalidSearch = !isTicketSearchWithinLimits(text);
-  const [settledText, setSettledText] = useState(text);
-  useEffect(() => {
-    if (text === settledText) return;
-    const timer = window.setTimeout(() => setSettledText(text), 150);
-    return () => window.clearTimeout(timer);
-  }, [text, settledText]);
+  const settledText = useSettled(text, 150);
   const search = useCustomerTicketSearch(project?._id, text === settledText && !invalidSearch ? text : "");
 
   const pending = searching ? !invalidSearch && search === undefined : !loaded;

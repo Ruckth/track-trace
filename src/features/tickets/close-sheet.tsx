@@ -1,5 +1,6 @@
-import { Component, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { MessageCircle, Send, Sparkles } from "lucide-react";
+import { Boundary } from "@/components/ui/boundary";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -18,13 +19,6 @@ import type { ClosingDraft, CloseRequest } from "./use-close-sheet";
 type Line = "problem" | "changed" | "todo";
 const LINES: Line[] = ["problem", "changed", "todo"];
 
-/** A backend one release behind has no photos to offer, and closing still works. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
-
 /** A pasted line break would be refused; here it is only a space. */
 const oneLine = (value: string) => value.replace(/[\r\n\u2028\u2029]+/g, " ");
 
@@ -41,13 +35,6 @@ function Readers({ ticketId, hasCustomer }: { ticketId: CloseRequest["ticketId"]
   if (line === undefined) return null;
   if (line) return <Who>{(hasCustomer ? copy.closeToBoth : copy.closeToLine)(line.chat)}{!line.person && copy.closeToGroup}</Who>;
   return hasCustomer ? <Who>{copy.closeToApp}</Who> : null;
-}
-
-/** A question that failed is said, not hidden: a group may still read along. */
-class OrSay extends Component<{ words: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? <Who>{this.props.words}</Who> : this.props.children; }
 }
 
 /** Asks the AI for the lines that are still empty. Nothing is asked until it is pressed, and nothing is sent by it. */
@@ -123,7 +110,8 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
     {unanswered > 0 && <><p className="font-semibold">{copy.unansweredTitle(unanswered)}</p><p>{copy.unansweredBody(reference)}</p></>}
     {left > 0 && <p className="font-semibold">{stepCopy.leftTitle(left)}</p>}
   </Notice>;
-  const version = <Quiet><VersionPick ticketId={ticketId} picked={draft.fixedIn} onPick={fixedIn => change({ fixedIn })} /></Quiet>;
+  // In this dialog, a backend one release behind has no versions, drafts or photos to offer, and closing still works.
+  const version = <Boundary><VersionPick ticketId={ticketId} picked={draft.fixedIn} onPick={fixedIn => change({ fixedIn })} /></Boundary>;
 
   // Nothing is written for anybody: which version, if any, and Enter resolves.
   if (versionOnly) return <Dialog open={open} onOpenChange={next => { if (!next) onCancel(); }} title={copy.closeTitle(reference)} size="sm"
@@ -144,14 +132,15 @@ export function CloseSheet({ open, request, initial, onDraft, onAnswer, onCancel
       {warnings}
       {/* Above the fields: who reads decides what to write. */}
       {many ? <Who>{many.readers ?? draftCopy.toMany}</Who> : <>
-        <OrSay words={copy.closeUnknown}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></OrSay>
-        <Quiet><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Quiet>
+        {/* A question that failed is said, not hidden: a group may still read along. */}
+        <Boundary fallback={() => <Who>{copy.closeUnknown}</Who>}><Readers ticketId={ticketId} hasCustomer={hasCustomer} /></Boundary>
+        <Boundary><Draft ticketId={ticketId} full={LINES.every(key => draft[key].trim())} onLines={fill} /></Boundary>
       </>}
       <Field label={copy.closingProblem}>{field("problem", problem, changed)}</Field>
       <Field label={copy.closingChanged}>{field("changed", changed, todo)}</Field>
       <Field label={copy.closingTodo} hint={copy.closingOptional}>{field("todo", todo)}</Field>
       {/* A picture and a drafted line belong to one Ticket. */}
-      {!many && <Quiet><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Quiet>}
+      {!many && <Boundary><ClosePhotos ticketId={ticketId} picked={draft.pictures ?? []} onPick={pictures => change({ pictures })} /></Boundary>}
       {version}
       {/* On a phone the keyboard takes half the screen, and both ways out stay above it. */}
       <DialogFooter className="max-sm:sticky max-sm:-bottom-2 max-sm:border-t max-sm:bg-background max-sm:pb-3.5 max-sm:pt-2">

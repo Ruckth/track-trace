@@ -1,7 +1,8 @@
 import { BellRing, Check, ChevronRight, CircleSlash, Copy, Eye, EyeOff, FileCode2, Lock, PenLine, Pencil, Plus, ThumbsUp } from "lucide-react";
-import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
+import { Boundary } from "@/components/ui/boundary";
 import { Button, IconButton } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -21,13 +22,6 @@ import { useStaffQuestionCopy } from "./staff-question-copy";
 const loadEditor = () => import("./question-editor");
 const QuestionEditor = lazy(() => loadEditor().then(module => ({ default: module.QuestionEditor })));
 
-/** A Ticket that stops being readable takes its questions with it, not the screen. */
-class Quiet extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? this.props.fallback : this.props.children; }
-}
-
 const Facts = ({ children }: { children: ReactNode }) => <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-1">{children}</div>;
 
 /**
@@ -42,7 +36,8 @@ export function StaffAsks({ ticket, facts, lastChange, children }: {
 }) {
   const plain = <><Facts>{facts}{lastChange}</Facts>{children}</>;
   if (!ticket.hasCustomerOwner || ticket.lifecycle !== "active") return plain;
-  return <Quiet key={ticket._id} fallback={plain}><AskBlock ticket={ticket} facts={facts} lastChange={lastChange}>{children}</AskBlock></Quiet>;
+  // A Ticket that stops being readable takes its questions with it, not the screen.
+  return <Boundary key={ticket._id} fallback={() => plain}><AskBlock ticket={ticket} facts={facts} lastChange={lastChange}>{children}</AskBlock></Boundary>;
 }
 
 function useNow() {
