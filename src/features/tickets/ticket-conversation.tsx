@@ -15,7 +15,7 @@ import { chatDays } from "./chat/items";
 import type { AvailableMessageEvidence } from "./chat/message-evidence";
 import { useThread } from "./chat/use-thread";
 import { firstOfEach, OurTeam } from "./line-writer";
-import { TicketReplyForm } from "./ticket-reply-form";
+import { StaffReplyForm } from "./staff-reply-form";
 
 const LineReads = lazy(() => import("./line-reads").then(module => ({ default: module.LineReads })));
 
@@ -104,7 +104,7 @@ function ConversationThread({ ticket, onOpenMedia, onOpenPage, onOpenEvidence, e
       <Segmented label={copy.group} value={shownMode} onChange={setMode} className={days.length ? "w-full border-t pt-1" : undefined}
         options={[{ value: "reply", label: copy.reply }, { value: "note", label: copy.note, disabled: unfinished }]} />
       {shownMode === "note" ? <NoteBox ticketId={ticket._id} people={notes.people} />
-        : <TicketReplyForm draft={draft} state={thread.state} ticket={ticket} role="staff" writable={thread.writable} divided={false}
+        : <StaffReplyForm draft={draft} state={thread.state} ticket={ticket} writable={thread.writable} divided={false}
           textarea={textarea} send={thread.send} needsAnswer={thread.needsAnswer} currentAnswer={thread.currentAnswer} question={question} onAnswer={thread.answer} />}
       <Suspense><LineReads ticketId={ticket._id} /></Suspense>
     </>}

@@ -1,4 +1,6 @@
 /** Questions that are only read: answered, somebody else's to answer, or withdrawn. */
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Notice } from "@/components/ui/notice";

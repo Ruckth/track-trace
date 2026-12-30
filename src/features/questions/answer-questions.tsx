@@ -1,4 +1,6 @@
 /** The controls around the question that is being answered. */
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { ArrowRight, NotebookPen, Star } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/lib/i18n";

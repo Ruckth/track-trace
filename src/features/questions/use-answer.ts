@@ -1,3 +1,5 @@
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { localizeError, useI18n } from "@/lib/i18n";

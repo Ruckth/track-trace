@@ -1,4 +1,6 @@
 /** What every screen of one ask stands in, and what more than one of them shows. */
+// Not compiled: on a form this small, the memo code costs more to download than it saves.
+"use no memo";
 import { ArrowLeft, ArrowRight, Check, MessageCircle, Undo2 } from "lucide-react";
 import { Suspense, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Id } from "@convex/_generated/dataModel";
