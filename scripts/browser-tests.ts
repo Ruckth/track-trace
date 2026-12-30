@@ -98,6 +98,7 @@ async function main() {
           "tests/browser/news.test.ts",
           "tests/browser/requests.test.ts",
           "tests/browser/same.test.ts",
+          "tests/browser/staff-screens.test.ts",
           "tests/browser/team-notes.test.ts",
         ] : []),
         ...(suite === "workflows" || suite === "workspace" ? [

@@ -12,6 +12,7 @@ import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatTicketNumber } from "../../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../../shared/ticket-state";
+import { inOneLanguage } from "../../../../shared/price-ask";
 import { quoteOf, type Quotable, type SendArgs } from "../adapters/conversation";
 import { myAsksInOrder } from "../customer-queue";
 import type { DisposableTicketDraft } from "../draft";
@@ -59,7 +60,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
   onOpenNext?: (ticketId: Id<"tickets">, askId?: string) => void;
   focusReply?: boolean; onReplyFocused?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const copy = useChatCopy();
   const computer = useMediaQuery(COMPUTER);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -157,7 +158,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
 
   /** What to take a photo of: the message being answered, the open question, or what the team said last. */
   const newest = thread.shown.at(0);
-  const request = replyTo?.body || (onOpenAsk && myAsksInOrder(ticket.openAsks).at(0)?.title) || question?.body || (newest?.role === "staff" ? newest.body : undefined);
+  const request = replyTo?.body || (onOpenAsk && inOneLanguage(myAsksInOrder(ticket.openAsks).at(0)?.title ?? "", language)) || question?.body || (newest?.role === "staff" ? newest.body : undefined);
   /** Where the focus goes once the camera has gone: with photos to Send, else to the button that opened it. */
   const afterCamera = useRef<string>(undefined);
   const closeCamera = (toSend: boolean) => {

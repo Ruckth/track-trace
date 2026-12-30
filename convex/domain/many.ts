@@ -16,6 +16,7 @@ import { declined } from "../../shared/request";
 import { chatLink, lineTalkOn } from "./line_news";
 import { mutationOperation } from "./operation";
 import { changeStatus, undoTicketStatus } from "./operations";
+import { countLoadOnce } from "./staff_load";
 import { setTicketTags } from "./tags";
 import { assign, undoAssign } from "./ticket_assignment";
 
@@ -76,7 +77,7 @@ export const changeMany = mutationOperation({
         undo.push({ kind: "tags", id, tagIds, version });
       }
     };
-    for (const picked of tickets) {
+    await countLoadOnce(ctx, async () => { for (const picked of tickets) {
       const doc = await ctx.db.get(picked.id);
       if (!doc || doc.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
       try { await changeOne(picked, doc); }
@@ -85,7 +86,7 @@ export const changeMany = mutationOperation({
         const code = errorCode(error);
         throw code ? new ConvexError({ code, ref: formatTicketNumber(doc.ticketNumber, doc.projectKey) }) : error;
       }
-    }
+    } });
     return { undo };
   },
 });
@@ -94,11 +95,11 @@ export const undoMany = mutationOperation({
   args: { undo: v.array(undoValidator) },
   handler: async (ctx, { undo }) => {
     if (undo.length > MAX_TICKED) throw new Error("INVALID_INPUT");
-    for (const step of undo) {
+    await countLoadOnce(ctx, async () => { for (const step of undo) {
       if (step.kind === "status") await undoTicketStatus.handler(ctx, { eventId: step.eventId, expectedVersion: step.version });
       else if (step.kind === "person") await undoAssign.handler(ctx, { eventId: step.eventId });
       else await setTicketTags.handler(ctx, { id: step.id as Id<"tickets">, tagIds: step.tagIds, expectedVersion: step.version });
-    }
+    } });
     return null;
   },
 });

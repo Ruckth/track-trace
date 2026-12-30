@@ -19,7 +19,8 @@ export function NoteField({ value, onChange, onSubmit, onEscape, people, disable
   const copy = useNoteCopy();
   const list = useId();
   const box = useRef<HTMLTextAreaElement>(null);
-  const [caret, setCaret] = useState(0);
+  // Kept words come back with the box, so `@` goes after them until the cursor is put somewhere.
+  const [caret, setCaret] = useState(() => value.length);
   const [active, setActive] = useState(0);
   /** Where the list was closed with Escape. Another `@` opens it again. */
   const [dismissed, setDismissed] = useState<number>();

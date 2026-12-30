@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
+import { Failed } from "@/components/ui/boundary";
 import { Loading } from "@/components/ui/loading";
 import { PageFrame } from "@/features/pages/page-frame";
 import { useI18n } from "@/lib/i18n";
@@ -10,13 +11,15 @@ import { useGuideCopy } from "./guide-copy";
 /** The page of an answer, in its locked frame. */
 function GuidePage({ id, pageId, title }: { id: string; pageId: Id<"ticketPages">; title: string }) {
   const { openPage } = useGuideActions();
+  const copy = useGuideCopy();
   const [url, setUrl] = useState<string | null>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
     void openPage({ id }).then(page => { if (live) setUrl(page?.url ?? null); }, () => { if (live) setUrl(null); });
     return () => { live = false; };
-  }, [openPage, id]);
-  if (url === null) return null;
+  }, [openPage, id, attempt]);
+  if (url === null) return <Failed words={copy.pageFailed} again={copy.again} retry={() => { setUrl(undefined); setAttempt(attempt + 1); }} />;
   return <div className="flex h-[60dvh] flex-col border-y">
     {url ? <PageFrame pageId={pageId} url={url} title={title} onRenew={() => openPage({ id })} /> : <Loading rows={3} />}
   </div>;

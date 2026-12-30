@@ -3,7 +3,7 @@
  * and each group is an index range that holds its Tickets and no others, so what one group reads can never
  * hide a Ticket from another. A number is what was read within a limit; `more` says that there are others.
  */
-import { v } from "convex/values";
+import { getDocumentSize, v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { addDays, bangkokDay, workdaysBefore } from "../../shared/planned-day";
@@ -75,14 +75,25 @@ async function* merged(ranges: AsyncIterable<Ticket>[], order: (a: Ticket, b: Ti
   }
 }
 
-/** Up to `limit` rows of one source after another. */
-async function firstOf(limit: number, sources: AsyncIterable<Ticket>[]) {
+/**
+ * One transaction reads 16 MiB, and a Ticket with long text is heavy. Each group and one's own Tickets get a
+ * share, so that what one reads never hides another. A cut reads as "+".
+ */
+const GROUP_BYTES = 1.5 * 1024 * 1024;
+const OWN_BYTES = 4 * 1024 * 1024;
+
+/** Up to `limit` rows of one source after another, or up to the bytes. `cut`: there may be more. */
+async function firstOf(limit: number, maxBytes: number, sources: AsyncIterable<Ticket>[]) {
   const rows: Ticket[] = [];
+  let bytes = 0;
   for (const source of sources) {
-    if (rows.length >= limit) break;
-    for await (const row of source) if (rows.push(row) >= limit) break;
+    for await (const row of source) {
+      bytes += getDocumentSize(row);
+      if (rows.push(row) >= limit) return { rows, cut: false };
+      if (bytes >= maxBytes) return { rows, cut: true };
+    }
   }
-  return rows;
+  return { rows, cut: false };
 }
 
 /** Where a group's Tickets are: the team's, or only what nobody has. */
@@ -102,8 +113,8 @@ function sources(ctx: QueryCtx, projectId: Id<"projects">, group: TodayGroupId, 
     case "wrote": return [merged(wrote.map(name => tickets().withIndex("by_project_lane_queue", q =>
       q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name)).order("desc")), ORDER.wrote)];
     case "due": return [merged(lanes.map(name => lane(name, "due")), ORDER.due)];
-    case "price": return (["price", "priceFree", "priceWrote", "priceWroteFree"] as const).map(name =>
-      tickets().withIndex("by_project_today", q => q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name)));
+    // Read in the order they are shown, so that a limit leaves out the newest and never the longest waiting.
+    case "price": return [tickets().withIndex("by_project_ok_waits", q => q.eq("projectId", projectId).eq("lifecycle", "active").gt("okWaits", 0))];
     case "nobody": return (["none", "later"] as const).map(planned => merged(free.map(name => lane(name, planned)), ORDER.nobody));
     case "quiet": return untaken ? [] : [merged(taken.map(name => tickets().withIndex("by_project_quiet", q =>
       q.eq("projectId", projectId).eq("lifecycle", "active").eq("todayLane", name).eq("plannedFor", undefined).lt("quietSince", quietBefore))), ORDER.quiet)];
@@ -118,11 +129,11 @@ function sources(ctx: QueryCtx, projectId: Id<"projects">, group: TodayGroupId, 
 
 /** Somebody's own open Tickets and checks, and whether there are more open ones than were read. */
 async function own(ctx: QueryCtx, projectId: Id<"projects">, staffId: string, { today, quietBefore }: Clock) {
-  const open = await ctx.db.query("tickets").withIndex("by_project_assignee_queue", q =>
-    q.eq("projectId", projectId).eq("lifecycle", "active").eq("assigneeStaffId", staffId).gt("queueKey", 0)).order("desc").take(OWN_OPEN + 1);
+  const { rows: open, cut } = await firstOf(OWN_OPEN + 1, OWN_BYTES, [ctx.db.query("tickets").withIndex("by_project_assignee_queue", q =>
+    q.eq("projectId", projectId).eq("lifecycle", "active").eq("assigneeStaffId", staffId).gt("queueKey", 0)).order("desc")]);
   const check = await ctx.db.query("tickets").withIndex("by_project_assignee_check", q => q.eq("projectId", projectId).eq("lifecycle", "active")
     .eq("assigneeStaffId", staffId).eq("customerCheck", "asked").gte("doneAt", addDays(today, -CHECK_DAYS)).lt("doneAt", quietBefore)).take(OWN_CHECK);
-  return { rows: [...open.slice(0, OWN_OPEN), ...check], more: open.length > OWN_OPEN };
+  return { rows: [...open.slice(0, OWN_OPEN), ...check], more: cut || open.length > OWN_OPEN };
 }
 
 export type TodayFound = { id: TodayGroupId; rows: Ticket[]; count: number; more: boolean };
@@ -139,12 +150,12 @@ export async function todayGroups(ctx: QueryCtx, projectId: Id<"projects">, mine
     let count = rows.length, more = theirs?.more === true && count > 0;
     const limit = price ? (owner ? TEAM.price : undefined) : !mine ? TEAM[id] : mine.intake ? UNTAKEN[id] : undefined;
     if (limit) {
-      const read = await firstOf(limit, sources(ctx, projectId, id, mine !== null, clock));
+      const { rows: read, cut } = await firstOf(limit, GROUP_BYTES, sources(ctx, projectId, id, mine !== null, clock));
       // The last one read only says that there are more.
       const kept = read.length >= limit ? read.slice(0, limit - 1) : read;
       rows.push(...kept);
       count += kept.length;
-      more ||= read.length >= limit;
+      more ||= cut || read.length >= limit;
     }
     rows.sort(ORDER[id]);
     if (count) found.push({ id, rows: rows.slice(0, GROUP_SHOWN), count, more });

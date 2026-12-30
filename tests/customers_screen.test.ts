@@ -4,7 +4,7 @@ import { ConvexError } from "convex/values";
 import type { Id } from "@convex/_generated/dataModel";
 import type { CustomerRow } from "../src/features/customers/adapters/customers";
 import { nearNames } from "../shared/customers";
-import { findCustomers, onlyCalled, personFor } from "../src/features/customers/customer-picker";
+import { findCustomers, onlyCalled, personFor, withFound } from "../src/features/customers/customer-picker";
 import { customersCopy } from "../src/features/customers/customers-copy";
 import { afterMove } from "../src/features/customers/move-person";
 import { undoRefused } from "../src/features/customers/ticket-customer";
@@ -139,4 +139,11 @@ test("the near names come best first, in Thai too, and a name that is nothing li
   assert.deepEqual(near("คลินิคบ้านสวน", "ริมน้ำทันตกรรม", "คลินิกบ้านสวน"), ["คลินิกบ้านสวน"]);
   assert.deepEqual(near("", "Baan Suan Clinic"), []);
   assert.equal(near("clinic", ...Array.from({ length: 20 }, (_, n) => `Clinic ${n}`)).length, 8);
+});
+
+test("a customer that only the server found is offered beside the list, once, with the people it found", () => {
+  assert.deepEqual(withFound([clinic], [dental]), [clinic, dental]);
+  const fuller = { ...clinic, people: dental.people };
+  assert.deepEqual(withFound([clinic, dental], [fuller]), [dental, fuller]);
+  assert.deepEqual(onlyCalled(withFound([clinic], [dental]), dental.name), dental);
 });

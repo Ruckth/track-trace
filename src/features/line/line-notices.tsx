@@ -19,6 +19,7 @@ import { useSecondsLeft } from "@/lib/held-action";
 import { useI18n } from "@/lib/i18n";
 import { useConfirm } from "@/components/ui/confirm";
 import { useCustomers } from "@/features/customers/adapters/customers";
+import { useVersionCopy } from "@/features/news/version-copy";
 import { chatCopy } from "@/features/tickets/chat-copy";
 import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
@@ -60,6 +61,9 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
   const [picture, setPicture] = useState<{ bytes: ArrayBuffer; url: string }>();
   const [badPicture, setBadPicture] = useState(false);
   useEffect(() => () => { if (picture) URL.revokeObjectURL(picture.url); }, [picture]);
+  /** Which choice of picture is still being made smaller. Send waits for it. */
+  const choosing = useRef(0);
+  const [preparing, setPreparing] = useState(false);
   const [counted, setCounted] = useState<NoticeCount>();
   const [problem, setProblem] = useState<string>();
   const [off, setOff] = useState<string[]>([]);
@@ -99,11 +103,14 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
 
   async function choosePicture(file: File | undefined) {
     setBadPicture(false);
+    const choice = ++choosing.current;
+    setPreparing(Boolean(file));
     if (!file) return;
     try {
       const bytes = await chatCopy(file);
-      setPicture({ bytes, url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) });
-    } catch { setBadPicture(true); }
+      if (choice === choosing.current) setPicture({ bytes, url: URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) });
+    } catch { if (choice === choosing.current) setBadPicture(true); }
+    if (choice === choosing.current) setPreparing(false);
   }
 
   function submit(morning: boolean) {
@@ -132,7 +139,7 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
     });
   }
   // Groups that were ticked for must all be there, and the night is theirs alone.
-  const ready = noticeReady({ ending, toApp, toLine, ticked: ticked.length, short, noGroups: counted?.chats.length === 0 });
+  const ready = !preparing && noticeReady({ ending, toApp, toLine, ticked: ticked.length, short, noGroups: counted?.chats.length === 0 });
   const atNight = night && ticked.length > 0;
 
   // It stays open while it sends, so the words and what went wrong are not lost.
@@ -151,7 +158,7 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
         {chosen && (!customers ? <Loading label={copy.reading} /> : !customers.length ? <p className="text-sm text-muted-foreground">{copy.noCustomers}</p> : <>
           <Suspense fallback={<div className="h-control" />}>
             <CustomerPicker projectId={project._id} customers={customers.filter(row => !audience.some(item => item.businessId === row.businessId))} value={null} mayAdd={false} label={copy.who} labelHidden
-              onChange={picked => { const businessId = picked?.businessId; if (businessId) setAudience(old => [...old, { businessId, name: picked.name }]); }} />
+              onChange={picked => { const businessId = picked?.businessId; if (businessId) setAudience(old => old.some(item => item.businessId === businessId) ? old : [...old, { businessId, name: picked.name }]); }} />
           </Suspense>
           {!!audience.length && <Rows className="border-b-0">{audience.map(item => <li key={item.businessId} className="flex items-center gap-2 py-0.5">
             <p className="min-w-0 flex-1 text-sm [overflow-wrap:anywhere]">{item.name}
@@ -292,6 +299,9 @@ function NoticeRow({ project, notice, focus, writeEnd }: { project: ProjectSumma
   </li>;
 }
 
+/** How many pieces of news are listed before the older ones are asked for. */
+const LISTED = 8;
+
 /**
  * News for many groups and the customer app, with the last of it under the button.
  * It stands on the Project's LINE page, and with `page` on the News page, where no LINE is needed.
@@ -302,7 +312,9 @@ export function LineNotices({ project, show, page = false, draft, onDraftUsed }:
   draft?: NewsDraft; onDraftUsed?: () => void;
 }) {
   const copy = useNoticeCopy();
+  const words = useVersionCopy();
   const data = useLineNotices(project._id);
+  const [all, setAll] = useState(false);
   const [sheet, setSheet] = useState<{ ending?: LineNotice }>();
   const [justSent, setJustSent] = useState<string>();
   const section = useRef<HTMLElement>(null);
@@ -322,6 +334,8 @@ export function LineNotices({ project, show, page = false, draft, onDraftUsed }:
   const reachable = data.on && data.groups > 0;
   const open = sheet ?? (draft ? {} : undefined);
   const shut = () => { setSheet(undefined); onDraftUsed?.(); };
+  // Older news stays listed while the app shows it. It is folded away, unless an alert leads to one of those.
+  const folded = !all && data.notices.length > LISTED && !data.notices.slice(LISTED).some(notice => notice.noticeId === show);
   return <Section as="section" ref={section} className="scroll-mt-16 space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="font-semibold">{page ? copy.newsTitle : copy.title}</h3>
@@ -329,8 +343,9 @@ export function LineNotices({ project, show, page = false, draft, onDraftUsed }:
         : data.on && <Button type="button" size="sm" disabled={!data.groups} onClick={() => setSheet({})}>{copy.write}</Button>}
     </div>
     {!page && data.on && !data.groups && <p className="text-xs text-muted-foreground">{copy.noGroups}</p>}
-    {!!data.notices.length && <Rows className="border-b-0">{data.notices.map(notice => <NoticeRow key={notice.noticeId} project={project} notice={notice}
+    {!!data.notices.length && <Rows className="border-b-0">{(folded ? data.notices.slice(0, LISTED) : data.notices).map(notice => <NoticeRow key={notice.noticeId} project={project} notice={notice}
       focus={justSent === notice.noticeId} writeEnd={() => setSheet({ ending: notice })} />)}</Rows>}
+    {folded && <Button type="button" size="sm" variant="text" onClick={() => setAll(true)}>{words.more}</Button>}
     {open && <NoticeSheet project={project} ending={open.ending} on={data.on} reachable={reachable} pictures={data.pictures} appFirst={page}
       draft={open.ending ? undefined : draft} close={shut} sent={noticeId => { shut(); setJustSent(noticeId); }} />}
   </Section>;

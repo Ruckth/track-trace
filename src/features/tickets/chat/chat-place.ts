@@ -7,6 +7,8 @@ const ROWS = "[data-place]";
 
 /** The box counts from its lower edge, so 0 is the newest message and older ones are below zero. */
 export const isAway = (box: HTMLElement) => box.scrollTop <= -NEAR;
+/** A box out of sight reads 0 whatever was on screen, so there what was last known counts. */
+export const followsEnd = (box: HTMLElement, wasAway: boolean) => !(box.clientHeight ? isAway(box) : wasAway);
 
 /** Its words or pictures. The name above them goes when an older message of the same side joins it. */
 const partOf = (row: HTMLElement) => row.querySelector("[data-slot=bubble], [data-slot=pictures]") ?? row;

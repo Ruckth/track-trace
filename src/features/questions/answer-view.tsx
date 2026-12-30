@@ -157,6 +157,8 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const body = useRef<HTMLDivElement>(null);
   const timer = useRef<number>(undefined);
   const request = useRef<{ content: string; id: string }>(undefined);
+  /** Set while the form shows another answer and the draft still holds what this person wrote. */
+  const aside = useRef(false);
   // Read by the delayed move, whose render does not know the choice that started it.
   const latest = useRef(answers);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -173,6 +175,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   const draftOf = (next: Answers, position: number, changing: boolean, instead: number | null): AnswerDraft =>
     ({ answers: next, index: position, replaces: instead, ...(changing ? { editing: true } : {}) });
   function keep(next: Answers, position: number, changing = editing, instead = replaces) {
+    aside.current = false;
     latest.current = next;
     setAnswers(next);
     setUnsent(true);
@@ -183,7 +186,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   function goTo(position: number) {
     window.clearTimeout(timer.current);
     setAt(position);
-    if (Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, draftOf(latest.current, position, editing, replaces));
+    if (!aside.current && Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, draftOf(latest.current, position, editing, replaces));
     requestAnimationFrame(() => {
       body.current?.scrollTo({ top: 0 });
       heading.current?.focus({ preventScroll: true });
@@ -259,7 +262,12 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     setFailure("");
     setReplaces(given);
     setAt(0);
-    keep(from, 0, true, given);
+    // Their own unsent words stay kept until they edit what stands here instead.
+    if (unsent && !sameAnswers(questions, answers, from)) {
+      aside.current = true;
+      latest.current = from;
+      setAnswers(from);
+    } else keep(from, 0, true, given);
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }));
   }
 
@@ -286,6 +294,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
   if (ask.price) {
     const said = answersById(ask.answers)[PAGE_START];
     const note = answers[PAGE_START]?.note ?? "";
+    const yes = said?.choices?.[0] === PAGE_START_YES;
     return <Shell title={ticket.title} onBack={onBack} onConversation={onConversation} footer={<>
       {failure && <Notice className="w-full">{failure}</Notice>}
       {form ? <YesNoButtons busy={busy} onAnswer={yes => {
@@ -299,15 +308,16 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
       <PriceFacts price={ask.price} />
       {ask.priceBy !== undefined && <p className="text-sm text-muted-foreground">{colleagues.price(ask.priceBy)}</p>}
       {form ? <>
-        <p className="text-base font-semibold">{questions[0] && inOneLanguage(questions[0].prompt, language)}</p>
+        <p ref={heading} tabIndex={-1} className="text-base font-semibold outline-none">{questions[0] && inOneLanguage(questions[0].prompt, language)}</p>
         <Field label={priceWords.reason}>
           <Textarea rows={2} value={note} maxLength={ASK_LIMITS.note} onChange={event => change({ questionId: PAGE_START, ...(event.target.value ? { note: event.target.value } : {}) })} />
         </Field>
-      </> : ask.state === "answered" && <div role="status" className="space-y-1">
+      </> : ask.state === "answered" && <div role="status" tabIndex={-1} ref={focusOnMount} className="space-y-1 outline-none">
         {ask.locked && <Notice tone="info">{copy.lockedLine}</Notice>}
-        <p className="font-semibold">{by ? colleagues.answeredBy(by) : said?.choices?.[0] === PAGE_START_YES ? priceWords.saidYes : priceWords.saidNo}</p>
+        <p className="font-semibold">{by !== undefined ? `${colleagues.answeredBy(by)}: ${yes ? copy.yes : copy.no}` : yes ? priceWords.saidYes : priceWords.saidNo}</p>
         {said?.note && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{said.note}</p>}
       </div>}
+      {!form && unsent && note.trim() && note.trim() !== said?.note && <NotSent><p className="whitespace-pre-wrap text-sm">{note}</p></NotSent>}
     </Shell>;
   }
 
@@ -315,6 +325,7 @@ function AnswerForm({ customerId, projectId, ticket, askId, ask, onBack, onConve
     // Also when the answer that stands came from this person's own LINE group or their other phone.
     const mine = unsent && !sameAnswers(questions, answers, answersById(ask.answers));
     return <Shell title={title} pane={pane} onBack={onBack} onConversation={onConversation} footer={<>
+      {failure && <Notice className="w-full">{failure}</Notice>}
       {ask.state === "answered" && !ask.locked && !ask.ownOnly && <Button type="button" variant="ghost" onClick={() => startChange(answersById(ask.answers))}><Undo2 aria-hidden />{copy.change}</Button>}
       {onward}
     </>}>

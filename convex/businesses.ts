@@ -7,7 +7,7 @@ import { internal } from "./_generated/api";
 import { businessNameKey, CUSTOMERS_LIMIT } from "../shared/customers";
 import { monthStart } from "../shared/customer-report";
 import { backfillStep } from "./domain/business_backfill";
-import { addBusiness, inProject, linkBusiness, renameBusiness } from "./domain/businesses";
+import { addBusiness, inProject, linkBusiness, peopleInProject, renameBusiness } from "./domain/businesses";
 import { bringAlong as bring, moveJob, movePerson as move, setTicketCustomer as setCustomer, staysBehind, undoTicketCustomer as undoCustomer } from "./domain/ticket_customer";
 import { internalJobMutation, ownerMutation, ownerQuery, staffMutation, staffQuery } from "./functions";
 import { activeDeploymentProject } from "./pilot_access";
@@ -69,6 +69,63 @@ export const elsewhere = staffQuery({
     const near = await ctx.db.query("businesses").withIndex("by_name_key", q => q.gte("nameKey", key).lt("nameKey", `${key}\uffff`)).take(20);
     const here = await Promise.all(near.map(business => inProject(ctx, projectId, business._id)));
     return near.filter((_, index) => !here[index]).slice(0, 8).map(business => ({ businessId: business._id, name: business.name }));
+  },
+});
+
+/** What one search reads past the list, and how many customers it offers. One transaction has its limits. */
+const FIND = { named: 50, customers: 1_500, members: 600, offered: 8 };
+
+/**
+ * The customers of this Project that `list` may not hold, found by name or by the name of one of its people. A whole
+ * name is found at any number. So is the start of one, while fewer than `FIND.named` names of all Projects start so. A
+ * part of a name and a person's name are looked for in the next `FIND.customers` customers and `FIND.members` members
+ * after those the list reads.
+ */
+export const find = staffQuery({
+  name: "businesses:find",
+  args: { projectId: v.id("projects"), search: v.string() },
+  handler: async (ctx, { projectId, search }) => {
+    await requireProject(ctx, projectId);
+    const key = businessNameKey(search.slice(0, 200)), has = (name: string) => businessNameKey(name).includes(key);
+    if (!key) return [];
+    const [links, members] = await Promise.all([
+      ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId)).take(CUSTOMERS_LIMIT.list + 1),
+      ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId)).take(MEMBERS + 1),
+    ]);
+    // The list has all of a smaller Project, and the screen searches that itself.
+    const moreLinks = links.length > CUSTOMERS_LIMIT.list, moreMembers = members.length > MEMBERS;
+    if (!moreLinks && !moreMembers) return [];
+
+    const found = new Set<Id<"businesses">>();
+    const offer = (id: Id<"businesses">) => { if (found.size < FIND.offered) found.add(id); };
+    const named = await ctx.db.query("businesses").withIndex("by_name_key", q => q.gte("nameKey", key).lt("nameKey", `${key}\uffff`)).take(FIND.named);
+    const here = await Promise.all(named.map(business => inProject(ctx, projectId, business._id)));
+    named.forEach((business, index) => { if (here[index]) offer(business._id); });
+    if (moreLinks && found.size < FIND.offered) {
+      const listed = links[CUSTOMERS_LIMIT.list - 1].businessId;
+      const rest = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).gt("businessId", listed)).take(FIND.customers);
+      for (const business of await Promise.all(rest.map(link => ctx.db.get(link.businessId)))) if (business && has(business.name)) offer(business._id);
+    }
+    if (found.size < FIND.offered) {
+      // With all members read by the list, a person's name finds the customers it left out.
+      const rest = moreMembers
+        ? await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).gt("customerId", members[MEMBERS - 1].customerId)).take(FIND.members)
+        : members.slice(0, MEMBERS);
+      for (const person of await Promise.all(rest.slice(0, FIND.members).map(member => ctx.db.get(member.customerId)))) {
+        if (person?.status === "active" && person.businessId && has(person.displayName) && await inProject(ctx, projectId, person.businessId)) offer(person.businessId);
+      }
+    }
+
+    const rows = await Promise.all([...found].map(async businessId => {
+      const [business, link, people] = await Promise.all([
+        ctx.db.get(businessId),
+        ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique(),
+        peopleInProject(ctx, projectId, businessId),
+      ]);
+      return business && link
+        ? { businessId, name: business.name, open: link.open, people: byName(people.map(({ person }) => ({ personId: person._id, name: person.displayName }))) } : null;
+    }));
+    return rows.filter(row => row !== null);
   },
 });
 

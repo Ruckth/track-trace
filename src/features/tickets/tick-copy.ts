@@ -7,6 +7,7 @@ const en = {
   unchanged: "Nothing to change",
   undone: "Changes taken back",
   noneChanged: "Nothing was changed.",
+  left: (refs: string): string => `${refs} unticked: no longer in this list`,
   undo: "Undo",
 };
 
@@ -19,6 +20,7 @@ const th: typeof en = {
   unchanged: "ไม่มีอะไรต้องเปลี่ยน",
   undone: "ย้อนการเปลี่ยนแปลงแล้ว",
   noneChanged: "ยังไม่ได้เปลี่ยนอะไรเลย",
+  left: refs => `ยกเลิกเลือก ${refs}: ไม่อยู่ในรายการนี้แล้ว`,
   undo: "เลิกทำ",
 };
 

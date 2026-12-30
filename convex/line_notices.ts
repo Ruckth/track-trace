@@ -17,7 +17,7 @@ import {
 } from "./domain/line_notices";
 import { coveredBy } from "./domain/line_notice_promise";
 import { copyNamed, reserveCopy, UNUSED_COPY_MS } from "./domain/chat_pictures";
-import { dropPicture, NEWS_AUDIENCE } from "./domain/news";
+import { dropPicture, inApp, NEWS_AUDIENCE, NEWS_DAYS } from "./domain/news";
 import { mediaFilesHost, storeChatFile } from "./domain/media_files";
 import { CHAT_PICTURE_BYTES, CHAT_PICTURE_SIDE } from "../shared/chat-picture";
 import { assertPreparedRaster } from "../shared/raster-structure";
@@ -438,6 +438,18 @@ export const start = internalJobAction({
   },
 });
 
+/** The latest eight, and older news that the app still shows, newest first. */
+async function latestAndInApp(ctx: QueryCtx, projectId: Id<"projects">) {
+  const notices = () => ctx.db.query("lineNotices"), now = Date.now();
+  const [latest, shown] = await Promise.all([
+    notices().withIndex("by_project", q => q.eq("projectId", projectId)).order("desc").take(8),
+    notices().withIndex("by_app", q => q.eq("projectId", projectId).gt("appAt", now - NEWS_DAYS * 24 * 60 * 60_000)).order("desc").take(50),
+  ]);
+  const listed = new Set(latest.map(row => row._id));
+  const older = shown.filter(row => inApp(row, now) && !listed.has(row._id)).sort((a, b) => b._creationTime - a._creationTime);
+  return [...latest, ...older];
+}
+
 /** The last notices of a Project, newest first, with what became of each group's line. */
 export const list = staffQuery({
   name: "line_notices:list", args: project,
@@ -445,7 +457,7 @@ export const list = staffQuery({
     await requireUsableProject(ctx, ctx.actor, projectId);
     const [on, reachable, notices] = await Promise.all([
       lineTalkEnabled(ctx), noticeChats(ctx, projectId),
-      ctx.db.query("lineNotices").withIndex("by_project", q => q.eq("projectId", projectId)).order("desc").take(8),
+      latestAndInApp(ctx, projectId),
     ]);
     const now = Date.now(), newer = new Set<Id<"lineChats">>(), items = [];
     for (const current of notices) {

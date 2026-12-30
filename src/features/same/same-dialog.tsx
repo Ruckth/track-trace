@@ -22,7 +22,7 @@ export function SameDialog({ sharedId, onClose, onOpenTicket }: { sharedId: Id<"
   const copy = useSameCopy();
   const view = useShared(sharedId);
   return <Dialog open onOpenChange={onClose} title={copy.sameProblem} mobileFullScreen>
-    <div className="space-y-3 p-4">
+    <div className="space-y-3">
       {view === undefined ? <Loading rows={4} /> : view === null ? <Notice>{copy.errors.SAME_GONE}</Notice> : <Page view={view} onOpenTicket={onOpenTicket} />}
     </div>
   </Dialog>;

@@ -411,6 +411,8 @@ export default defineSchema({
     // The groups of Today (domain/today.ts).
     .index("by_project_lane_queue", ["projectId", "lifecycle", "todayLane", "queueKey"])
     .index("by_project_today", ["projectId", "lifecycle", "todayLane", "plannedFor", "queueKey"])
+    // The prices that wait for an Owner, the longest waiting first.
+    .index("by_project_ok_waits", ["projectId", "lifecycle", "okWaits"])
     .index("by_project_quiet", ["projectId", "lifecycle", "todayLane", "plannedFor", "quietSince"])
     .index("by_project_assignee_check", ["projectId", "lifecycle", "assigneeStaffId", "customerCheck", "doneAt"])
     .index("by_project_check", ["projectId", "lifecycle", "customerCheck", "doneAt"])

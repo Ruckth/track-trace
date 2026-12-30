@@ -170,7 +170,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus,
+    /** What the customer reads, where it was typed already, so no sheet asks for it. */
+    words?: Closing) {
     const { needs } = shown;
     if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
       const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
@@ -193,11 +195,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
     // Somebody outside sees it: a customer in the app, or a LINE group. Only a Ticket that came from a chat
     // has to be asked about, so no other resolve waits. When the question fails, ask the person.
-    const seenOutside = status === "done" && (item.hasCustomerOwner === true
+    const seenOutside = status === "done" && !words && (item.hasCustomerOwner === true
       || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
     let closing: Closing | undefined, fixedIn: string | undefined;
     // Another Project is open by now, and these questions are not about it.
     // With nobody outside, a Project that names versions still asks which one.
+    // With the words there already, the sheet asks for the version alone.
     const versionOnly = status === "done" && !seenOutside && hasVersions;
     if (seenOutside || versionOnly) {
       const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true, versionOnly }) : null;
@@ -207,7 +210,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    const version = await moves.moveItem(item, status, live, closing, fixedIn);
+    const version = await moves.moveItem(item, status, live, closing ?? words, fixedIn);
     if (version !== null && status === "done") closeSheet.resolved(item._id);
     return version;
   }
@@ -315,7 +318,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const [ticking, setTicking] = useState<{ scope: string; ticked: ReadonlyMap<string, TicketSummary> }>({ scope: tickScope, ticked: new Map() });
   if (ticking.scope !== tickScope) setTicking({ scope: tickScope, ticked: new Map() });
   const ticked = ticking.ticked;
-  const clearTicks = () => setTicking(last => ({ ...last, ticked: new Map() }));
+  const keepTicks = (rows: TicketSummary[]) => setTicking(last => ({ ...last, ticked: new Map(rows.map(row => [row._id, row])) }));
   const toggleTick = useStableAction((item: TicketSummary) => setTicking(last => {
     const next = new Map(last.ticked);
     if (!next.delete(item._id) && next.size < MAX_TICKED) next.set(item._id, item);
@@ -458,6 +461,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
     onOpenTicket={nav.changeTicket} onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
     initialSection={nav.section} note={nav.note} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
+    onResolve={async words => selected !== null && selected !== undefined && await moveItem(selected, "done", words) !== null}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;
@@ -564,7 +568,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
                 arrivals, onArrivalsAfter: setArrivalsAfter, sort: tableSort, onSort: setTableSort, ticks,
                 firstSteps }} />}
-                {ticks && ticked.size > 0 && <Suspense><TickBar items={tickedItems()} lineEnabled={lineEnabled} hasVersions={hasVersions} closeSheet={closeSheet} ask={ask} prepare={afterHeldReply} onClear={clearTicks} /></Suspense>}
+                {ticks && ticked.size > 0 && <Suspense><TickBar items={tickedItems()} lineEnabled={lineEnabled} hasVersions={hasVersions} closeSheet={closeSheet} ask={ask} prepare={afterHeldReply} onTicks={keepTicks}
+                  list={{ rows: data.items, loading: data.loading, complete: !data.hasMore && !data.searchHasMore }} /></Suspense>}
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}

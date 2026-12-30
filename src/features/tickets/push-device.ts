@@ -44,8 +44,10 @@ export async function subscribe(publicKey: string) {
 function listenForTaps() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
   navigator.serviceWorker.addEventListener("message", event => {
-    const data = event.data as { type?: string; url?: string } | null;
+    const data = event.data as { type?: string; url?: string; ask?: boolean } | null;
     if (data?.type !== "open-ticket" || !data.url?.startsWith("/staff")) return;
+    // Asked together with the other tabs: only the one chosen next goes there.
+    if (data.ask) { event.ports[0]?.postMessage("here"); return; }
     // The router follows the address bar.
     window.history.pushState(null, "", data.url);
     event.ports[0]?.postMessage("ok");

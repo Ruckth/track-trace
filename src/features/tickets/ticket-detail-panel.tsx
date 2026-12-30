@@ -1,5 +1,6 @@
 import { ArrowLeft, Maximize2, Minimize2, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import type { Closing } from "../../../shared/ticket-closing";
 import type { Id } from "@convex/_generated/dataModel";
 import type { MediaViewerHandle } from "@/components/media-viewer";
 import { Button, IconButton } from "@/components/ui/button";
@@ -47,6 +48,8 @@ export type StaffDetailActions = {
   /** Resolves false when the restore outcome is unconfirmed; the Ticket then stays open. */
   onRestore?: (id: Id<"tickets">) => Promise<boolean | void>;
   onShowCustomer?: (businessId: Id<"businesses">) => void;
+  /** Resolves with words that are typed already, after the same checks as any resolve. False: the Ticket stays open. */
+  onResolve: (words: Closing) => Promise<boolean>;
 };
 export type PanelProps = DetailNavigation & StaffDetailActions & {
   ticket: Ticket | null | undefined; ticketId: string | null;
