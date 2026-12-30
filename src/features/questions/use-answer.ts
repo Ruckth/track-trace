@@ -35,19 +35,20 @@ export function useAnswer(customerId: string, askId: string, ask: Ask) {
   const [busy, setBusy] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const request = useRef<{ content: string; id: string }>(undefined);
-  /** Set while the form shows another answer and the draft still holds what this person wrote. */
-  const aside = useRef(false);
-  // Read by the delayed move, whose render does not know the choice that started it.
-  const latest = useRef(answers);
+  /** The answer that stands, shown in the form while `answers` keeps this person's own unsent words. */
+  const [standing, setStanding] = useState<Answers>();
+  // Read by the delayed move, whose render does not know the choice that started it. Empty while `standing` is shown.
+  const latest = useRef<Answers | undefined>(answers);
 
   const index = Math.min(at, Math.max(questions.length - 1, 0));
   // About a price that is a colleague's to decide about, they read the questions and send nothing.
   const form = !ask.ownOnly && (ask.state === "open" || (editing && !ask.locked && ask.state === "answered"));
+  const shown = form && standing ? standing : answers;
 
   const draftOf = (next: Answers, position: number, changing: boolean, instead: number | null): AnswerDraft =>
     ({ answers: next, index: position, replaces: instead, ...(changing ? { editing: true } : {}) });
   function keep(next: Answers, position: number, changing = editing, instead = replaces) {
-    aside.current = false;
+    setStanding(undefined);
     latest.current = next;
     setAnswers(next);
     setUnsent(true);
@@ -56,12 +57,12 @@ export function useAnswer(customerId: string, askId: string, ask: Ask) {
 
   function write(answer: AskAnswer) {
     setFailure("");
-    keep({ ...answers, [answer.questionId]: answer }, index);
+    keep({ ...shown, [answer.questionId]: answer }, index);
   }
 
   function moveTo(position: number) {
     setAt(position);
-    if (!aside.current && Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, draftOf(latest.current, position, editing, replaces));
+    if (latest.current && Object.keys(latest.current).length) saveAnswerDraft(customerId, askId, draftOf(latest.current, position, editing, replaces));
   }
 
   /** Whether the answers arrived. */
@@ -103,12 +104,11 @@ export function useAnswer(customerId: string, askId: string, ask: Ask) {
     setAt(0);
     // Their own unsent words stay kept until they edit what stands here instead.
     if (unsent && !sameAnswers(questions, answers, from)) {
-      aside.current = true;
-      latest.current = from;
-      setAnswers(from);
+      latest.current = undefined;
+      setStanding(from);
     } else keep(from, 0, true, given);
     requestAnimationFrame(() => headingRef.current?.focus({ preventScroll: true }));
   }
 
-  return { questions, answers, index, form, saved, unsent, failure, setFailure, busy, headingRef, keep, write, moveTo, deliver, startChange };
+  return { questions, answers: shown, index, form, saved, unsent, failure, setFailure, busy, headingRef, keep, write, moveTo, deliver, startChange };
 }

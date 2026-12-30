@@ -41,7 +41,7 @@ export async function recountLoad(ctx: MutationCtx, projectId: Id<"projects">, s
 type Moves = {
   ctx: MutationCtx; projectId: Id<"projects">; staffId: string | undefined;
   came: number[]; went: number[];
-  /** A Ticket without its place in the queue was never counted, so the row cannot just be moved. */
+  /** A Ticket without its place in the queue was never counted, so the row cannot just be moved, also when its holder stays. */
   again: boolean;
 };
 
@@ -82,9 +82,9 @@ export async function countLoadOnce<T>(ctx: MutationCtx, changes: () => Promise<
 /** Called after the Ticket is written, with how it was and how it is. */
 export async function countLoad(ctx: MutationCtx, before: Doc<"tickets"> | null, after: Doc<"tickets">) {
   const from = before ? holder(before) : false, to = holder(after);
-  if (from && to && from.staffId === to.staffId || !from && !to) return;
-  const held = later.get(ctx), moves = held ?? new Map<string, Moves>();
   const again = !!from && !((before!.queueKey ?? 0) > 0);
+  if (from && to && from.staffId === to.staffId && !again || !from && !to) return;
+  const held = later.get(ctx), moves = held ?? new Map<string, Moves>();
   for (const [side, way] of [[from, "went"], [to, "came"]] as const) {
     if (!side) continue;
     const key = `${after.projectId}/${side.staffId ?? ""}`;

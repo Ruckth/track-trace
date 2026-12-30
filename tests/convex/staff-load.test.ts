@@ -4,6 +4,7 @@ import { TransactionMetricsTracker } from "../../node_modules/convex-test/dist/t
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { LOAD_COUNT, recountLoad } from "../../convex/domain/staff_load";
+import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { queueKey, todayKeys } from "../../shared/ticket-queue";
 import { customersFixture } from "./customers-fixture";
 
@@ -55,7 +56,7 @@ async function setup() {
   const restore = async (id: Id<"tickets">) => await t.mutation(api.tickets.restoreTicket, { token: staff, id, expectedVersion: await version(id) });
   const seen = async (ids: Id<"tickets">[]) => await Promise.all(ids.map(async id => ({ id, version: await version(id) })));
   const create = () => f.create(nok.token);
-  return { t, staff, staffId, insert, agrees, assign, status, archive, restore, seen, create };
+  return { t, staff, owner: f.owner, staffId, projectId, insert, agrees, assign, status, archive, restore, seen, create };
 }
 
 test("every change keeps the stored numbers right, the oldest one too", async () => {
@@ -123,4 +124,55 @@ test("a new Ticket, and one change below the most, read few Tickets", async () =
   await f.status(theirs[5], "done");
   expect(reads.mock.calls.length).toBeLessThan(40);
   await f.agrees("after both");
+});
+
+test("a Ticket from before the queue is counted when it gets its place, also when nobody else takes it", async () => {
+  const f = await setup();
+  const [old, next] = await f.insert(4, f.staffId);
+  await f.t.run(async ctx => {
+    await ctx.db.patch(old, { queueKey: undefined, todayLane: undefined, quietSince: undefined });
+    await recountLoad(ctx, f.projectId, f.staffId);
+  });
+  await f.status(old, "in_progress");
+  await f.agrees("the old one gets its place");
+  await f.status(next, "done");
+  await f.agrees("another goes");
+});
+
+test("the numbers agree with a full count after every one of many mixed changes", async () => {
+  const f = await setup(), { t, staff, owner, staffId } = f;
+  await f.insert(LOAD_COUNT - 2);
+  await f.insert(LOAD_COUNT + 1, staffId);
+  let state = 7;
+  const pick = (below: number) => { state = (state * 1664525 + 1013904223) % 4294967296; return Math.floor(state / 4294967296 * below); };
+  const statuses = ["new", "in_progress", "waiting", "done", "done"] as const;
+  const undos: (typeof api.tickets.changeMany["_returnType"])["undo"][] = [];
+  const done = new Set<string>();
+  for (let step = 0; step < 160; step++) {
+    vi.advanceTimersByTime(1_000);
+    const rows = await t.run(({ db }) => db.query("tickets").collect());
+    const active = rows.filter(row => row.lifecycle === "active"), archived = rows.filter(row => row.lifecycle === "archived");
+    const some = [...new Set(Array.from({ length: 1 + pick(10) }, () => active[pick(active.length)]))];
+    const tickets = some.map(row => ({ id: row._id, version: row.version })), one = some[0]._id;
+    const assignee = pick(2) ? staffId : undefined, status = statuses[pick(statuses.length)];
+    const changes = {
+      create: () => f.create(),
+      assign: () => f.assign(one, assignee),
+      archive: () => f.archive(one),
+      restore: async () => { if (archived.length) await f.restore(archived[pick(archived.length)]._id); },
+      manyPerson: async () => { undos.push((await t.mutation(api.tickets.changeMany, { token: staff, tickets, assignee: assignee ?? null })).undo); },
+      manyStatus: async () => { undos.push((await t.mutation(api.tickets.changeMany, { token: staff, tickets, status })).undo); },
+      // Refused as a whole when one of the Tickets has changed since.
+      undoMany: async () => { const undo = undos.pop(); if (undo) await t.mutation(api.tickets.undoMany, { token: staff, undo }).catch(error => { expect(String(error)).toMatch(/VERSION_CONFLICT|TICKET_UNAVAILABLE/); }); },
+      update: async () => {
+        const refs = some.filter(row => row.ticketNumber > 0).map(row => formatTicketNumber(row.ticketNumber, "POS"));
+        if (refs.length) await t.mutation(api.agent.change, { token: owner, refs, status, assignee: assignee ? "Boy" : "none", ...(pick(3) ? {} : { archived: true }) });
+      },
+    };
+    const names = Object.keys(changes) as (keyof typeof changes)[], name = names[pick(names.length)];
+    await changes[name]();
+    done.add(name);
+    await f.agrees(`${step} ${name}`);
+  }
+  expect(done.size).toBe(8);
 });

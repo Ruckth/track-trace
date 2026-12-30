@@ -21,7 +21,7 @@ const STAFF_ONLY_KEYS: readonly TranslationKey[] = [
   "inboxIntake", "inboxNew",
   // The staff queue, board, table and search.
   "internalBoard", "queueTitle", "queueSkip", "liveArrival", "pendingMoveLimit",
-  "archivedTicket", "movedTo", "dragTicket", "boardColumnCards", "boardStatusTabs", "ticketProgress",
+  "movedTo", "dragTicket", "boardColumnCards", "boardStatusTabs", "ticketProgress",
   "detailPrevious", "detailNext",
   // Tags, urgency and asking a customer for a reply.
   "tagCreated", "tooManyTags", "urgencyScoreHint", "plannedTicketClosed", "questionSent", "threadResolved",

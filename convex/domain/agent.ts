@@ -45,6 +45,7 @@ import { scanRanked, ticketByNumber } from "./ticket_search";
 import { parseSearch } from "../../shared/search-pieces";
 import { requireRoutingStaff, routingStaffDirectory, routingStaffReader, STAFF_DIRECTORY } from "./routing_identity";
 import { setTicketTags } from "./tags";
+import { countLoadOnce } from "./staff_load";
 import { onIntake, teamLoad, todayGroups } from "./today";
 import { assign } from "./ticket_assignment";
 import { OPEN_STATUSES } from "../../shared/ticket-status-words";
@@ -584,8 +585,8 @@ export const change = mutationOperation({
       const project = (await ctx.db.get(projectId))!, named = await namedCustomer(ctx, [project], args.customer!);
       return { named, chosen: await withOnlyPerson(ctx, projectId, named) };
     });
-    const changed = [];
-    for (const ref of refs) {
+    const changed: Awaited<ReturnType<typeof changeTicket>>[] = [];
+    await countLoadOnce(ctx, async () => { for (const ref of refs) {
       try {
         changed.push(await changeTicket(ref));
       } catch (error) {
@@ -593,7 +594,7 @@ export const change = mutationOperation({
         const code = errorCode(error);
         throw code ? new ConvexError({ code, ref }) : error;
       }
-    }
+    } });
     return changed;
 
     async function changeTicket(ref: string) {

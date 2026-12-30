@@ -37,7 +37,7 @@ export function MovePerson({ project, from, person, close }: { project: ProjectS
   }
   return <Dialog open onOpenChange={() => { if (!busy) close(); }} size="sm" title={copy.moveTitle(person.name)} description={from.name}>
     <form className="grid gap-3" onSubmit={event => void save(event)}>
-      <CustomerPicker projectId={project._id} customers={customers} value={to} label={copy.moveTo} except={from.businessId} disabled={busy} autoFocus onTyping={setTyping} onChange={next => { clear(); setTo(next); }} />
+      <CustomerPicker projectId={project._id} customers={customers} value={to} label={copy.moveTo} except={[from.businessId]} disabled={busy} autoFocus onTyping={setTyping} onChange={next => { clear(); setTo(next); }} />
       <Choice checked={bring} disabled={busy} onChange={event => setBring(event.target.checked)}>{copy.bring}</Choice>
       <p role="status" className="text-xs text-muted-foreground">{to && afterMove(copy, { person: person.name, from: from.name, to: to.name, bring, stays })}</p>
       {error && <Notice>{error}</Notice>}

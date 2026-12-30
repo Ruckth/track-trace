@@ -9,8 +9,10 @@ import { api } from "../../convex/_generated/api";
 import { mount } from "./mount";
 import { staffWorkspaceSearch } from "../../src/app/workspace-search";
 import type { Id } from "../../convex/_generated/dataModel";
+import { CUSTOMERS_LIMIT } from "../../shared/customers";
 import { AppToaster } from "../../src/components/ui/sonner";
 import { CustomerPicker } from "../../src/features/customers/customer-picker";
+import { LineNotices } from "../../src/features/line/line-notices";
 import { NoteField } from "../../src/features/notes/note-field";
 import { SameCompose } from "../../src/features/same/same-send";
 import { sameDrafts } from "../../src/features/tickets/use-close-sheet";
@@ -40,6 +42,10 @@ window.sameWords = sameDrafts;
 window.staffData = Object.assign(data, { change: (rows: Row[]) => { data.rows = rows; listeners.forEach(listener => listener()); } });
 
 const queries: Record<string, (args: Record<string, unknown>) => unknown> = {
+  // More customers than one list holds, and one that only the server's search finds.
+  "line_notices:list": () => ({ on: false, groups: 0, notices: [], pictures: false }),
+  "businesses:list": () => ({ more: true, customers: Array.from({ length: CUSTOMERS_LIMIT.list }, (_, number) => ({ businessId: `business-${number}`, name: `Shop ${number}`, open: 0, people: [] })) }),
+  "businesses:find": args => String(args.search).toLowerCase().startsWith("far") ? [{ businessId: "business-far", name: "Far Clinic", open: 0, people: [] }] : [],
   "identity:viewer": () => ({ kind: "staff", role: "staff", staffId: "staff-1" }),
   "projects:listProjects": () => [project],
   // With `more`, the pages further down are not reached: each is empty and says that another follows.
@@ -111,7 +117,7 @@ function ForAll() {
 }
 
 const picker = <div className="p-4"><CustomerPicker projectId={project._id as Id<"projects">} customers={[]} value={null} onChange={() => {}} label="Customer" /></div>;
-const cases: Record<string, ReactNode> = { note: <Note />, same: <ForAll />, picker, workspace: <RouterProvider router={router} /> };
+const cases: Record<string, ReactNode> = { note: <Note />, same: <ForAll />, picker, news: <LineNotices project={project as unknown as Parameters<typeof LineNotices>[0]["project"]} page />, workspace: <RouterProvider router={router} /> };
 mount(<ConvexProvider client={client}><ConvexAuthProvider client={client} api={api.auth}><LanguageProvider>
   {cases[params.get("case") ?? "workspace"]}<AppToaster theme="light" />
 </LanguageProvider></ConvexAuthProvider></ConvexProvider>);

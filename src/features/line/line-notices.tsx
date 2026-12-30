@@ -157,7 +157,7 @@ function NoticeSheet({ project, ending: ended, on, reachable, pictures, appFirst
           options={[{ value: "all", label: copy.everybody }, { value: "chosen", label: copy.chosen }]} />
         {chosen && (!customers ? <Loading label={copy.reading} /> : !customers.length ? <p className="text-sm text-muted-foreground">{copy.noCustomers}</p> : <>
           <Suspense fallback={<div className="h-control" />}>
-            <CustomerPicker projectId={project._id} customers={customers.filter(row => !audience.some(item => item.businessId === row.businessId))} value={null} mayAdd={false} label={copy.who} labelHidden
+            <CustomerPicker projectId={project._id} customers={customers} except={audience.map(item => item.businessId)} value={null} mayAdd={false} label={copy.who} labelHidden
               onChange={picked => { const businessId = picked?.businessId; if (businessId) setAudience(old => old.some(item => item.businessId === businessId) ? old : [...old, { businessId, name: picked.name }]); }} />
           </Suspense>
           {!!audience.length && <Rows className="border-b-0">{audience.map(item => <li key={item.businessId} className="flex items-center gap-2 py-0.5">
