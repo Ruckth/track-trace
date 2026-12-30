@@ -10,6 +10,9 @@ export type CustomerRow = FunctionReturnType<typeof api.businesses.list>["custom
 /** The same with everybody who was disabled, and the names they sign in with. */
 export const useCustomersWithEverybody = (projectId: Id<"projects">) => useQuery(api.businesses.list, { projectId, everybody: true });
 
+/** Customers of this Project that the list is too short to hold. Nothing while the list has them all. */
+export const useCustomersFound = (projectId: Id<"projects">, search: string) => useQuery(api.businesses.find, search ? { projectId, search } : "skip");
+
 /** Customers of other Projects whose name starts like this. */
 export const useCustomersElsewhere = (projectId: Id<"projects">, search: string) => useQuery(api.businesses.elsewhere, search ? { projectId, search } : "skip");
 

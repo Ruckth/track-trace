@@ -13,18 +13,20 @@ import { cn } from "@/lib/utils";
 import { baht } from "../../../shared/page-templates/client/sums";
 import { bangkokDay, dayName } from "../../../shared/planned-day";
 import { PRICE_LIMITS, startNeeds, wholeNumber } from "../../../shared/request";
-import { CLOSING_LIMIT } from "../../../shared/ticket-closing";
+import { CLOSING_LIMIT, type Closing } from "../../../shared/ticket-closing";
 import { useIsOwner, useQuote, useQuoteActions, type QuoteView } from "./adapters/quotes";
 import { quoteStaffCopy } from "./staff-copy";
 import { useQuoteStep } from "./use-quote-step";
 
 type Open = "price" | "change" | "goOn" | "close" | null;
+/** The workspace's resolve, which every other way to resolve goes through too. False: the Ticket stays open. */
+type Resolve = (words: Closing) => Promise<boolean>;
 
 /** The four marks of a Request and the next step on it. */
-export function RequestPanel({ ticket }: { ticket: Ticket }) {
+export function RequestPanel({ ticket, onResolve }: { ticket: Ticket; onResolve: Resolve }) {
   const view = useQuote(ticket._id, bangkokDay(useMinute()));
   if (!view) return null;
-  return <Marks ticket={ticket} view={view} />;
+  return <Marks ticket={ticket} view={view} onResolve={onResolve} />;
 }
 
 function Mark({ done, label, children }: { done: boolean; label: string; children: ReactNode }) {
@@ -35,7 +37,7 @@ function Mark({ done, label, children }: { done: boolean; label: string; childre
   </li>;
 }
 
-function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
+function Marks({ ticket, view, onResolve }: { ticket: Ticket; view: QuoteView; onResolve: Resolve }) {
   const { t, language } = useI18n();
   const copy = useCopy(quoteStaffCopy);
   const owner = useIsOwner();
@@ -45,6 +47,9 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
   const [open, setOpen] = useState<Open>(null);
   const [line, setLine] = useState("");
   const [failed, setFailed] = useState("");
+  // Closing and planning go through no `step`, so they guard against a second press themselves.
+  const running = useRef(false);
+  const [writing, setWriting] = useState(false);
   const { quote, names, person, asked, asksAtOnce, offeredDay: day } = view;
   const price = quote?.price;
   const done = ticket.status === "done";
@@ -63,10 +68,17 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
   }, [open, ticket.version, asked]);
   const show = (next: Open, value = "") => { setLine(value); setFailed(""); setOpen(next); };
 
+  /** The form closes once the change is made; one that was not made keeps its words. */
   async function write(call: () => Promise<unknown>) {
+    if (running.current) return;
+    running.current = true;
+    setWriting(true);
     setFailed("");
-    try { await call(); setOpen(null); }
+    try { if (await call() !== false) setOpen(null); }
     catch (failure) { setFailed(localizeError(failure, t)); }
+    // No \`finally\`: the React Compiler skips a component that has one.
+    running.current = false;
+    setWriting(false);
   }
   async function sendLine(event: FormEvent) {
     event.preventDefault();
@@ -74,8 +86,7 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
     if (!words) return;
     if (open === "change" && await step(copy.changeSent, () => actions.change({ ...target, line: words }))) setOpen(null);
     else if (open === "goOn" && await step(copy.goOnSaved, () => actions.goOn({ ...target, reason: words }))) setOpen(null);
-    else if (open === "close") await write(() => operations.status(ticket, "done", undefined,
-      { problem: ticket.title.replace(/\s+/g, " ").slice(0, CLOSING_LIMIT), changed: words }));
+    else if (open === "close") await write(() => onResolve({ problem: ticket.title.replace(/\s+/g, " ").slice(0, CLOSING_LIMIT), changed: words }));
   }
 
   const lineLabel = open === "change" ? copy.changeLine : open === "goOn" ? copy.goOnReason : copy.closingLine;
@@ -103,7 +114,7 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
       <Field label={lineLabel}><Input autoFocus value={line} maxLength={open === "close" ? CLOSING_LIMIT : PRICE_LIMITS.line} onChange={event => setLine(event.target.value)} /></Field>
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" variant="ghost" onClick={() => setOpen(null)}>{t("cancel")}</Button>
-        <Button busy={busy} disabled={!line.trim()}>{lineAction}</Button>
+        <Button busy={busy || writing} disabled={!line.trim()}>{lineAction}</Button>
       </div>
     </form>}
     {!done && !open && <div className="flex flex-wrap items-center gap-2">
@@ -115,7 +126,7 @@ function Marks({ ticket, view }: { ticket: Ticket; view: QuoteView }) {
       {quote?.ok && !quote.yes && !quote.no && !quote.without && !asked && (person
         ? <Button type="button" size="sm" busy={busy} onClick={() => void step(copy.askSent, () => actions.send(target))}>{copy.ask}</Button>
         : <span className="text-muted-foreground">{copy.noPerson}</span>)}
-      {day !== undefined && <Button type="button" size="sm" variant="outline" onClick={() => void write(() => operations.planned(ticket, day))}>{copy.planDay(dayName(day, language))}</Button>}
+      {day !== undefined && <Button type="button" size="sm" variant="outline" busy={writing} onClick={() => void write(() => operations.planned(ticket, day))}>{copy.planDay(dayName(day, language))}</Button>}
       {quote?.no && <Button type="button" size="sm" variant="outline" onClick={() => show("close", quote.no?.reason?.replace(/\s+/g, " ").slice(0, CLOSING_LIMIT) || copy.notGoing)}>{copy.close}</Button>}
       {price && <Button type="button" size="sm" variant={quote?.no || quote?.change ? "default" : "ghost"} onClick={() => show("price")}>{copy.newPrice}</Button>}
       {owner && needs && <Button type="button" size="sm" variant="text" onClick={() => show("goOn")}>{copy.goOn}</Button>}

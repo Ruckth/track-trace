@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/notice";
 import { Section } from "@/components/ui/section";
 import { Textarea } from "@/components/ui/textarea";
 import { useI18n } from "@/lib/i18n";
-import { useCloseSheet } from "@/features/tickets/use-close-sheet";
+import { sameDrafts, useCloseSheet } from "@/features/tickets/use-close-sheet";
 import { MAX_REPLY_LENGTH } from "../../../shared/reply-text";
 import { addDays, bangkokDay, isoDay, plannable, PLANNED_DAYS_AHEAD, PLANNED_REASON_LENGTH, readIsoDay, shortDay } from "../../../shared/planned-day";
 import { useSameActions, type SharedTicket, type SharedView } from "./adapters/convex";
@@ -56,7 +56,12 @@ function reach(kind: ForAll, picked: SharedTicket[]) {
 
 export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: ForAll; onClose: () => void }) {
   const copy = useSameCopy(), { language } = useI18n();
-  const [body, setBody] = useState(""), [date, setDate] = useState(""), [why, setWhy] = useState("");
+  const [{ body = "", date = "", why = "" }, setDraft] = useState(() => sameDrafts.get(view.id) ?? {});
+  const type = (part: { body?: string; date?: string; why?: string }) => {
+    const next = { ...sameDrafts.get(view.id), ...part };
+    sameDrafts.set(view.id, next);
+    setDraft(next);
+  };
   // Ticked by hand. A Restricted Ticket starts unticked.
   const [ticks, setTicks] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
@@ -93,23 +98,27 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
       sharedId: view.id, what, requestId: requestId.current, ...(view.send ? { after: view.send.id } : {}),
       tickets: picked.map(ticket => ({ id: ticket.id, ...(ticket.restricted ? { restricted: true } : {}) })),
     };
+    // Only what goes now: words for another kind are still to be sent.
+    const unsent = { ...sameDrafts.get(view.id), ...(kind === "reply" ? { body: "" } : kind === "day" ? { date: "", why: "" } : {}) };
     try {
       await send(args);
+      sameDrafts.set(view.id, unsent);
       sheet.resolved(view.id);
       onClose();
     } catch (failure) { setError(copy.say(failure)); setBusy(false); }
   }
 
-  return <Section as="form" className="space-y-2.5" aria-label={copy[kind]} onSubmit={event => { event.preventDefault(); void press(); }}>
+  // The sheet stays outside the form: React hands the submit of its own form on through the portal, which would ask again.
+  return <><Section as="form" className="space-y-2.5" aria-label={copy[kind]} onSubmit={event => { event.preventDefault(); void press(); }}>
     <h3 className="text-sm font-semibold">{copy[kind]}</h3>
     {kind === "reply" && <Field label={copy.words}>
-      <Textarea autoFocus value={body} maxLength={MAX_REPLY_LENGTH} rows={3} onChange={event => setBody(event.target.value)} />
+      <Textarea autoFocus value={body} maxLength={MAX_REPLY_LENGTH} rows={3} onChange={event => type({ body: event.target.value })} />
     </Field>}
     {kind === "day" && <>
       <Field label={copy.readyDay} className="max-w-48">
-        <Input autoFocus type="date" min={isoDay(today)} max={isoDay(addDays(today, PLANNED_DAYS_AHEAD))} value={date} onChange={event => setDate(event.target.value)} />
+        <Input autoFocus type="date" min={isoDay(today)} max={isoDay(addDays(today, PLANNED_DAYS_AHEAD))} value={date} onChange={event => type({ date: event.target.value })} />
       </Field>
-      <Field label={copy.why}><Input value={why} maxLength={PLANNED_REASON_LENGTH} onChange={event => setWhy(event.target.value)} /></Field>
+      <Field label={copy.why}><Input value={why} maxLength={PLANNED_REASON_LENGTH} onChange={event => type({ why: event.target.value })} /></Field>
     </>}
     <fieldset>
       <legend className="text-control font-medium">{copy.goesTo}</legend>
@@ -132,8 +141,7 @@ export function SameCompose({ view, kind, onClose }: { view: SharedView; kind: F
       <Button type="button" variant="ghost" onClick={onClose}>{copy.cancel}</Button>
       <Button type="submit" disabled={!ready || busy}>{kind === "fixed" ? copy.next : copy.send}</Button>
     </div>
-    {sheet.sheet}
-  </Section>;
+  </Section>{sheet.sheet}</>;
 }
 
 /** The last "for all": the time to take it back, then each Ticket that did not get it, with why. */

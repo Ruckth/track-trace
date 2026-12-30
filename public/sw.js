@@ -10,20 +10,26 @@ self.addEventListener("push", event => {
   }));
 });
 
-/** Asks an open tab to show the address itself, so what is half written there stays. */
+/**
+ * Asks an open tab whether it can show the address itself, so what is half written there stays. A staff tab
+ * answers "here" and waits to be chosen. One loaded before `ask` shows it at once and answers "ok".
+ */
 const handOver = (tab, url) => new Promise(resolve => {
   const channel = new MessageChannel();
-  const wait = setTimeout(() => resolve(false), 500);
-  channel.port1.onmessage = () => { clearTimeout(wait); resolve(true); };
-  tab.postMessage({ type: "open-ticket", url }, [channel.port2]);
+  const wait = setTimeout(() => resolve(), 500);
+  channel.port1.onmessage = event => { clearTimeout(wait); resolve(event.data); };
+  tab.postMessage({ type: "open-ticket", url, ask: true }, [channel.port2]);
 });
 
 async function openTicket(url) {
-  // Only the staff workspace answers; any other tab is left alone.
-  for (const tab of await self.clients.matchAll({ type: "window", includeUncontrolled: true })) {
-    if (await handOver(tab, url)) return await tab.focus();
-  }
-  return await self.clients.openWindow(url);
+  // Only the staff workspace answers; any other tab is left alone. All are asked at once: a browser lets a tap
+  // open a window only for a short while, and asking them in turn took half a second for every silent tab.
+  const tabs = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  const answers = await Promise.all(tabs.map(tab => handOver(tab, url)));
+  const chosen = answers.findIndex(Boolean);
+  if (chosen < 0) return await self.clients.openWindow(url);
+  if (answers[chosen] === "here") tabs[chosen].postMessage({ type: "open-ticket", url });
+  return await tabs[chosen].focus();
 }
 
 self.addEventListener("notificationclick", event => {

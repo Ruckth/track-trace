@@ -17,7 +17,9 @@ export const preloadCloseSheet = () => CloseSheet.preload();
 
 /** What was typed stays while this tab's session does, so a sheet closed by accident loses nothing. */
 const drafts = new Map<string, ClosingDraft>();
-export const clearClosingDrafts = () => drafts.clear();
+/** Words typed for all, by shared problem. They stay and go as the closing words do. */
+export const sameDrafts = new Map<string, { body?: string; date?: string; why?: string }>();
+export const clearClosingDrafts = () => { drafts.clear(); sameDrafts.clear(); };
 
 /** Asks what goes with a close and waits for the answer. Null keeps the Ticket open. Render `sheet` once. */
 export function useCloseSheet() {

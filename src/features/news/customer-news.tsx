@@ -1,21 +1,16 @@
-import { Component, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, Megaphone, X } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
+import { Boundary } from "@/components/ui/boundary";
 import { IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { useI18n } from "@/lib/i18n";
 import { longDay } from "../../../shared/news";
 import { shortDay } from "../../../shared/planned-day";
-import { useMyNews, useSeeNews, type News } from "./adapters/convex";
+import { useMyNews, type News } from "./adapters/convex";
+import { useSeeNews } from "./adapters/seen";
 import { useCustomerNewsCopy } from "./customer-news-copy";
-
-/** A backend that is one release behind has no news to give, and the list stays usable. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
 
 /** The words in the reader's language, or in the other when only that was written. */
 function useWords() {
@@ -28,9 +23,17 @@ function NewsDialog({ all, open, show, close }: { all: News[]; open: News; show:
   const copy = useCustomerNewsCopy();
   const words = useWords();
   const { language } = useI18n();
-  const older = all.filter(item => item.noticeId !== open.noticeId);
+  const older = all.slice(all.findIndex(item => item.noticeId === open.noticeId) + 1);
+  // One chosen from under another is read from its top.
+  const article = useRef<HTMLElement>(null), shownId = useRef(open.noticeId);
+  useLayoutEffect(() => {
+    if (shownId.current === open.noticeId) return;
+    shownId.current = open.noticeId;
+    article.current?.scrollIntoView({ block: "start" });
+    article.current?.focus({ preventScroll: true });
+  }, [open.noticeId]);
   return <Dialog open onOpenChange={close} title={words(open.title)} mobileFullScreen>
-    <article className="space-y-3 [overflow-wrap:anywhere]">
+    <article ref={article} tabIndex={-1} className="space-y-3 outline-none [overflow-wrap:anywhere]">
       <p className="text-sm text-muted-foreground">{open.startsOn === undefined ? shortDay(open.at, language) : copy.from(longDay(open.startsOn, language))}</p>
       {open.picture && <img src={open.picture.url} alt="" width={open.picture.width} height={open.picture.height} className="h-auto max-h-[50dvh] w-auto max-w-full rounded-md" />}
       <p className="whitespace-pre-wrap">{words(open.text)}</p>
@@ -98,7 +101,8 @@ function All({ projectId }: { projectId: Id<"projects"> | undefined }) {
   </>;
 }
 
+// A backend that is one release behind has no news to give, and the list stays usable.
 /** One line at the top of the customer's list until the news has been read or closed. */
-export const NewsLine = (props: { projectId: Id<"projects"> | undefined }) => <Quiet><Line {...props} /></Quiet>;
+export const NewsLine = (props: { projectId: Id<"projects"> | undefined }) => <Boundary><Line {...props} /></Boundary>;
 /** The news of the last 90 days, under the list. */
-export const NewsList = (props: { projectId: Id<"projects"> | undefined }) => <Quiet><All {...props} /></Quiet>;
+export const NewsList = (props: { projectId: Id<"projects"> | undefined }) => <Boundary><All {...props} /></Boundary>;

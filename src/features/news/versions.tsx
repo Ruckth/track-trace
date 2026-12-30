@@ -1,6 +1,7 @@
-import { Component, useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { ConvexError } from "convex/values";
 import { toast } from "sonner";
+import { Boundary, Failed } from "@/components/ui/boundary";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
@@ -25,17 +26,8 @@ function newsFrom(version: Version, fixes: VersionFix[]): NewsDraft {
 }
 
 /** A read that fails is said where its rows would be, and can be tried again. */
-class OrRetry extends Component<{ words: string; again: string; children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
-      <p>{this.props.words}</p>
-      <Button type="button" size="sm" variant="outline" onClick={() => this.setState({ failed: false })}>{this.props.again}</Button>
-    </div>;
-  }
-}
+const OrRetry = ({ words, again, children }: { words: string; again: string; children: ReactNode }) =>
+  <Boundary fallback={retry => <Failed words={words} again={again} retry={retry} />}>{children}</Boundary>;
 
 /** Adds a version, or with `version` changes that one's day and line. Adding never changes one that is there. */
 function VersionForm({ project, version, next, taken, done }: {

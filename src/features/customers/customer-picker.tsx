@@ -9,7 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { businessNameKey, CUSTOMERS_LIMIT } from "../../../shared/customers";
-import { useCustomersElsewhere, type CustomerRow } from "./adapters/customers";
+import { useCustomersElsewhere, useCustomersFound, type CustomerRow } from "./adapters/customers";
 import { useCustomersCopy } from "./customers-copy";
 import type { Picked } from "./ticket-about";
 
@@ -38,6 +38,13 @@ function NameInput({ input, onLeave, ...props }: ComponentProps<typeof Input> & 
     event.preventDefault();
     if (!event.currentTarget.getAttribute("aria-activedescendant")) event.preventBaseUIHandler();
   }} />;
+}
+
+/** The list, with the customers that only the server's search found. What it found says who the people are. */
+export function withFound(customers: readonly CustomerRow[], found: readonly CustomerRow[]) {
+  if (!found.length) return [...customers];
+  const ids = new Set(found.map(row => row.businessId));
+  return [...customers.filter(row => !ids.has(row.businessId)), ...found];
 }
 
 /** The customers for what was typed: by the customer's name, or by the name or username of one of its people. */
@@ -96,23 +103,32 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
   }
   const search = useSettled(typed.trim());
   const elsewhere = useCustomersElsewhere(projectId, mayAdd ? search : "");
-  const here = findCustomers(customers ?? [], typed).filter(row => row.businessId !== except);
+  // A chosen customer that the list does not hold is looked up by its name, for its people.
+  const unlisted = value?.businessId && customers && !customers.some(row => row.businessId === value.businessId) ? value.name : "";
+  const found = useCustomersFound(projectId, search || unlisted);
+  const all = withFound(customers ?? [], found ?? []);
+  const here = findCustomers(all, typed).filter(row => row.businessId !== except);
+  /** A list this long may not have everybody, so nobody is offered as new before the server has looked. */
+  const partial = (customers?.length ?? 0) >= CUSTOMERS_LIMIT.list;
   const key = businessNameKey(typed), named = (row: { name: string }) => businessNameKey(row.name) === key;
   const others = key && search ? elsewhere ?? [] : [];
-  const items: Item[] = !customers ? waiting : [
+  const offered: Item[] = !customers ? waiting : [
     ...here.map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" as const })),
     ...others.filter(row => row.businessId !== except).map(row => ({ id: row.businessId, businessId: row.businessId, name: row.name, people: [], kind: "elsewhere" as const })),
-    ...(mayAdd && key && !customers.some(named) && !others.some(named) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
+    ...(mayAdd && key && !all.some(named) && !others.some(named) && (!partial || found !== undefined && search === typed.trim()) ? [{ id: "new", name: typed.trim(), people: [], kind: "new" as const }] : []),
   ];
+  // Not found is not said while the server still looks.
+  const items = !offered.length && key && partial && !(found && search === typed.trim()) ? waiting : offered;
   function choose(item: Item) {
     onChange(item.businessId ? { businessId: item.businessId, name: item.name, person: withPerson ? personFor(item, typed) : undefined } : { name: item.name });
     setTyped("");
   }
   /** Whether it is known who else is called so. */
-  const known = customers !== undefined && (!mayAdd || elsewhere !== undefined && search === typed.trim());
+  const settled = search === typed.trim();
+  const known = customers !== undefined && (!partial || found !== undefined && settled) && (!mayAdd || elsewhere !== undefined && settled);
   /** Takes the only one of exactly this name, once it is known that nobody else has it. */
   function chooseTyped() {
-    const row = onlyCalled(customers ?? [], typed);
+    const row = onlyCalled(all, typed);
     if (!known || !row || row.businessId === except || mayAdd && elsewhere?.some(named)) return false;
     choose({ id: row.businessId, businessId: row.businessId, name: row.name, people: row.people, kind: "here" });
     return true;
@@ -135,7 +151,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
   const takeHeld = useEffectEvent(() => { if (held === "choose" && chooseTyped()) setHeld("chosen"); });
   useEffect(() => { if (known) takeHeld(); }, [known]);
   const chosen: Item | null = value && { id: value.businessId ?? "new", businessId: value.businessId, name: value.name, people: [], kind: value.businessId ? "here" : "new" };
-  const people = withPerson && value?.businessId ? customers?.find(row => row.businessId === value.businessId)?.people ?? [] : [];
+  const people = withPerson && value?.businessId ? all.find(row => row.businessId === value.businessId)?.people ?? [] : [];
   // Somebody who left the Project still stands on the Ticket until another one is chosen.
   const former = value?.person && !people.some(person => person.personId === value.person?.personId) ? value.person : undefined;
   const asksPerson = withPerson && (people.length > 0 || former);
@@ -155,7 +171,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
         }}>
         <div className="relative">
           <NameInput input={input} onLeave={() => { if (typed) chooseTyped(); }} className="pe-9" maxLength={CUSTOMERS_LIMIT.name} placeholder={copy.search} autoFocus={autoFocus} autoComplete="off" />
-          <Combobox.Trigger aria-label={copy.open} className="absolute inset-y-0 end-0 grid w-9 place-items-center rounded-e-lg text-muted-foreground"><ChevronDown aria-hidden className="size-4" /></Combobox.Trigger>
+          <Combobox.Trigger aria-label={copy.open} className="touch-area absolute inset-y-0 end-0 grid w-9 place-items-center rounded-e-lg text-muted-foreground"><ChevronDown aria-hidden className="size-4" /></Combobox.Trigger>
         </div>
         <Combobox.Portal>
           <Combobox.Positioner sideOffset={4} collisionPadding={8} className="isolate z-50 outline-none">

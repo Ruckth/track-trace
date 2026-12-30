@@ -1,6 +1,7 @@
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { Id } from "@convex/_generated/dataModel";
+import { Boundary } from "@/components/ui/boundary";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
@@ -16,13 +17,6 @@ const PAUSE_MS = 700;
 const SHORTEST = 4;
 
 type Props = { projectId: Id<"projects">; text: string; /** Closes the form and keeps nothing. */ onHelped?: () => void };
-
-/** Help that fails must leave the form as it is. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
 
 function Suggestions({ projectId, text, onHelped }: Props) {
   const copy = useGuideCopy();
@@ -76,7 +70,7 @@ function Suggestion({ item, open, toggle, helped }: { item: { id: Guide["id"]; t
   </li>;
 }
 
-/** Up to two ready answers under a new issue. Send does not wait for them. */
+/** Up to two ready answers under a new issue. Send does not wait for them, and help that fails leaves the form as it is. */
 export function ReadySuggestions(props: Props) {
-  return <Quiet><Suggestions {...props} /></Quiet>;
+  return <Boundary><Suggestions {...props} /></Boundary>;
 }

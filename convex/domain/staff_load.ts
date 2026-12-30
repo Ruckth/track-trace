@@ -30,9 +30,33 @@ export async function recountLoad(ctx: MutationCtx, projectId: Id<"projects">, s
 /** Whose open Ticket this is; false when it is nobody's to count. */
 const holder = (row: Doc<"tickets">) => row.lifecycle === "active" && row.status !== "done" && { staffId: row.assigneeStaffId };
 
+type Later = Map<string, Parameters<typeof recountLoad>>;
+const later = new WeakMap<MutationCtx, Later>();
+
+/**
+ * For a mutation that changes many Tickets: each person is counted once, after the last change, not once a
+ * Ticket. A count reads up to a hundred whole Tickets, and one transaction reads 16 MiB.
+ */
+export async function countLoadOnce<T>(ctx: MutationCtx, changes: () => Promise<T>) {
+  const holders: Later = new Map();
+  later.set(ctx, holders);
+  try {
+    const result = await changes();
+    for (const holder of holders.values()) await recountLoad(...holder);
+    return result;
+  } finally {
+    later.delete(ctx);
+  }
+}
+
 /** Called after the Ticket is written, with how it was and how it is. */
 export async function countLoad(ctx: MutationCtx, before: Doc<"tickets"> | null, after: Doc<"tickets">) {
   const from = before ? holder(before) : false, to = holder(after);
   if (from && to && from.staffId === to.staffId || !from && !to) return;
-  for (const side of [from, to]) if (side) await recountLoad(ctx, after.projectId, side.staffId);
+  const holders = later.get(ctx);
+  for (const side of [from, to]) {
+    if (!side) continue;
+    if (holders) holders.set(`${after.projectId}/${side.staffId ?? ""}`, [ctx, after.projectId, side.staffId]);
+    else await recountLoad(ctx, after.projectId, side.staffId);
+  }
 }

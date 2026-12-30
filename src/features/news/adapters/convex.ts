@@ -19,4 +19,3 @@ export const useTakeBackNews = () => useMutation(api.line_notices.takeBack);
 
 export const useMyNews = (projectId: Id<"projects"> | undefined) => useQuery(api.news.mine, projectId ? { projectId } : "skip");
 export type News = NonNullable<ReturnType<typeof useMyNews>>[number];
-export const useSeeNews = () => useMutation(api.news.seen);

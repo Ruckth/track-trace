@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
@@ -15,6 +15,7 @@ import { useStepCopy } from "@/lib/step-copy";
 import type { useConfirm } from "@/components/ui/confirm";
 import { useTicketTags } from "./adapter";
 import { useReadLineChat } from "./adapters/closing";
+import { useFreshTicket } from "./adapters/fresh-ticket-status";
 import { currentNotices } from "./operation-notices";
 import { useManyAdapter, useStaffNames } from "./adapters/staff";
 import type { useCloseSheet } from "./use-close-sheet";
@@ -44,7 +45,7 @@ type ManyChange = { assignee: string | null } | { status: TicketStatus } | { add
  * What can be set on all ticked Tickets together. Choosing is the whole action; Undo is offered after it.
  * Resolving asks once what the customers are told, as for one.
  */
-export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, ask, prepare, onClear }: {
+export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, ask, prepare, onTicks, list }: {
   items: TicketSummary[];
   lineEnabled: boolean;
   /** The Project names versions, so a resolve asks which one, also when nobody outside reads it. */
@@ -53,13 +54,40 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
   ask: ReturnType<typeof useConfirm>["ask"];
   /** Sends a reply that has to go first and returns the Ticket as that left it. */
   prepare: (item: TicketSummary, closing: boolean) => Promise<TicketSummary>;
-  onClear: () => void;
+  /** What stays ticked, each row as it was last listed. */
+  onTicks: (rows: TicketSummary[]) => void;
+  /** The list they were ticked in. `complete`: it holds every Ticket that belongs to it. */
+  list: { rows: readonly TicketSummary[]; loading: boolean; complete: boolean };
 }) {
   const copy = useCopy(tickCopy), staffCopy = useStaffCopy(), stepCopy = useStepCopy(), { t, language } = useI18n();
   const people = useStaffNames(), tags = useTicketTags();
   const many = useManyAdapter(), readLineChat = useReadLineChat();
   const [busy, setBusy] = useState(false);
   const count = ticked.length;
+  const read = useFreshTicket();
+  // While a change is on its way its rows leave by it, so nothing is looked for then.
+  const gone = busy || list.loading ? [] : ticked.filter(item => !list.rows.some(row => row._id === item._id));
+  const dropLeft = useEffectEvent(async (current: () => boolean) => {
+    // A list that has more further down may only hide a Ticket. One that is as it was ticked stays.
+    const left = list.complete ? gone : (await Promise.all(gone.map(async item => {
+      const now = await read(item.projectId, item._id).catch(() => undefined);
+      return now === undefined || now?.lifecycle === "active" && now.version === item.version ? [] : [item];
+    }))).flat();
+    if (!left.length || !current()) return;
+    onTicks(ticked.filter(item => !left.some(other => other._id === item._id)));
+    toast.info(copy.left(left.map(item => formatTicketNumber(item.ticketNumber, item.projectKey)).join(", ")));
+  });
+  // Kept as listed, so that one a page hides for a moment is not taken for changed.
+  const keep = useEffectEvent(() => onTicks(ticked));
+  const versions = ticked.map(item => `${item._id}@${item.version}`).join();
+  useEffect(() => { keep(); }, [versions]);
+  const goneKey = gone.map(item => `${item._id}@${item.version}`).join();
+  useEffect(() => {
+    if (!goneKey) return;
+    let current = true;
+    void dropLeft(() => current);
+    return () => { current = false; };
+  }, [goneKey, list.complete]);
 
   async function apply(change: ManyChange) {
     const resolving = "status" in change && change.status === "done";
@@ -97,7 +125,7 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
       ...(resolving ? { asks: item.openAsks?.map(asked => asked.id) ?? [] } : {}) }));
     const { undo } = await many.change({ tickets, ...change, ...(closing ? { closing } : {}), ...(fixedIn ? { fixedIn } : {}) });
     if (draftKey) closeSheet.resolved(draftKey);
-    onClear();
+    onTicks([]);
     if (!live()) return;
     if (!undo.length) toast.info(copy.unchanged);
     else toast.success(copy.changed(undo.length), { duration: 10_000, action: { label: copy.undo, onClick: () => {
@@ -121,6 +149,6 @@ export function TickBar({ items: ticked, lineEnabled, hasVersions, closeSheet, a
       <Picker label={copy.tag} disabled={busy || !tags?.length} onPick={value => choose({ addTag: value as Id<"ticketTags"> })}
         options={(tags ?? []).map(tag => ({ value: tag._id, label: tag.name }))} />
     </div>
-    <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={onClear}>{copy.clear}</Button>
+    <Button type="button" variant="ghost" size="sm" className="ms-auto" onClick={() => onTicks([])}>{copy.clear}</Button>
   </div>;
 }

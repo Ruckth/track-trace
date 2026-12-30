@@ -5,9 +5,10 @@ import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { keepKeyboard } from "@/lib/visible-area";
+import { inOneLanguage } from "../../../../shared/price-ask";
 import type { TicketMessage, useConversation } from "../adapters/conversation";
 import { useChatCopy } from "./chat-copy";
-import { isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, showAt, type Place } from "./chat-place";
+import { followsEnd, isAway, keepPlace, markStuckDays, placeRow, readPlace, rememberedPlace, rememberPlace, showAt, type Place } from "./chat-place";
 import type { Entry, Side } from "./items";
 import type { useChatPages } from "./use-chat-pages";
 
@@ -45,7 +46,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
   messages: ReturnType<typeof useConversation>["messages"]; pages: ReturnType<typeof useChatPages>;
   ref?: Ref<ChatScrollHandle>; children: ReactNode;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const copy = useChatCopy();
   const box = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
   const place = useRef<Place>(null);
@@ -57,7 +58,8 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
   const { older, until } = pages;
 
   const sent = entries.filter(entry => !entry.open);
-  const others = sent.filter(entry => entry.role !== mine);
+  // What somebody else of the same customer wrote is news as well.
+  const others = sent.filter(entry => entry.role !== mine || entry.message?.by !== undefined);
   const newest = sent.at(-1)?.id;
   const news = others.at(-1);
   // What stood here when the reader was last at the end is not new to them.
@@ -84,7 +86,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     // Whoever reads the end sees what is added there.
     const added = last !== lastSeen.current;
     lastSeen.current = last;
-    settle(added && !isAway(box.current!));
+    settle(added && followsEnd(box.current!, away));
   });
   useLayoutEffect(() => {
     const observer = new ResizeObserver(() => settle(false));
@@ -196,7 +198,7 @@ export function ChatScroll({ ticketId, mine, newFrom, shown = true, onEnd, entri
     return () => onEnd?.(false);
   }, [there, onEnd]);
 
-  const says = spoken && spoken._creationTime > openedAt ? `${t(spoken.role === "staff" ? "threadTeam" : "threadCustomer")}: ${spoken.ask?.title || spoken.body || t("feedAttachmentReply")}` : "";
+  const says = spoken && spoken._creationTime > openedAt ? `${spoken.by || t(spoken.by === "" ? "threadOther" : spoken.role === "staff" ? "threadTeam" : "threadCustomer")}: ${inOneLanguage(spoken.ask?.title ?? "", language) || spoken.body || t("feedAttachmentReply")}` : "";
 
   return <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
     <div ref={box} data-slot="chat-scroll" role="region" aria-label={t("ticketConversation")} tabIndex={0} onScroll={onScroll}

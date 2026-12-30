@@ -92,7 +92,20 @@ test("same problem: two customers, one answer and one fix, and Undo sends nothin
     await sheet.getByLabel("Problem").fill("The paper came out blank.");
     await sheet.getByLabel("Changed").fill("We updated the printer driver.");
     await shot(page, "same-closing-desktop-en");
+    // The sheet has its answer, so no dialog appears again, not even until the send is answered.
+    await page.evaluate(() => {
+      const seen = window as unknown as { dialogsAdded: number };
+      seen.dialogsAdded = 0;
+      new MutationObserver(records => {
+        for (const node of records.flatMap(record => [...record.addedNodes])) {
+          if (node instanceof Element && (node.matches("[role=dialog]") || node.querySelector("[role=dialog]"))) seen.dialogsAdded++;
+        }
+      }).observe(document.body, { childList: true, subtree: true });
+    });
     await sheet.locator('button[type="submit"]').click();
+    await shared.getByText(/Goes in \d+ s/).waitFor();
+    await sheet.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => (window as unknown as { dialogsAdded: number }).dialogsAdded), 0);
     await shared.getByText("Done for 2 of 2").waitFor({ timeout: 40_000 });
     await shot(page, "same-fixed-desktop-en");
     for (const id of ids) assert.equal((await convex.query(api.tickets.getTicket, { token: staffToken(), id }))!.status, "done");
