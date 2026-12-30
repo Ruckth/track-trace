@@ -81,14 +81,13 @@ const compactStatusLabels: Partial<Record<TicketStatus, Partial<Record<"en" | "t
  * applied locally first, then persisted with the ticket's expected version. A
  * rejected move removes its overlay; authoritative pages stay untouched.
  */
-export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCard, shownByLane, loadedByLane, chosenStatus, onChooseStatus, constrained, busy, laneSort = "newest", visibleStatuses = BOARD_COLUMNS }: {
+export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCard, shownByLane, chosenStatus, onChooseStatus, constrained, busy, laneSort = "newest", visibleStatuses = BOARD_COLUMNS }: {
   items: TicketSummary[];
   visibleStatuses?: readonly TicketStatus[];
   projectId: Id<"projects">;
   totals: Partial<Record<TicketStatus, number>>;
   pages?: Record<TicketStatus, LanePage>;
   shownByLane?: LaneCounts;
-  loadedByLane?: LaneCounts;
   chosenStatus: TicketStatus;
   onChooseStatus: (status: TicketStatus) => void;
   constrained: boolean;
@@ -292,7 +291,6 @@ export function StaffBoard({ items, projectId, totals, pages, onSelect, onMoveCa
               onMoveCard={moveCard}
               total={totals[status]}
               shown={shownByLane?.[status]}
-              loaded={loadedByLane?.[status]}
               busy={busy}
               page={pages?.[status]}
               draggable={enableDrag}
@@ -329,7 +327,6 @@ function BoardColumn({
   directMoves,
   total,
   shown,
-  loaded,
   busy,
   page,
   arrivals,
@@ -349,7 +346,6 @@ function BoardColumn({
   directMoves: boolean;
   total?: number;
   shown?: number;
-  loaded?: number;
   busy?: ReadonlySet<string>;
   page?: LanePage;
   arrivals: readonly string[];
@@ -380,9 +376,6 @@ function BoardColumn({
         <span role="img" className="text-xs tabular-nums text-muted-foreground" aria-label={t("boardColumnCards", { count, status: label })}>{count}</span>
       </div>
       <KanbanColumnContent value={status} className="min-h-32 divide-y">
-        {shown !== undefined && loaded !== undefined && <p className="text-xs text-muted-foreground">
-          {c.matching(shown, loaded)}{total !== undefined && ` · ${c.laneTotal(total)}`}
-        </p>}
         {items.length > 0 ? tickets(items) : (finished.length === 0 || (draggable && dropTarget)) && (
           <div className={cn("grid min-h-24 place-items-center p-3 text-center text-control text-muted-foreground",
             draggable && dropTarget && "rounded-lg border border-dashed border-primary font-medium text-primary")}>

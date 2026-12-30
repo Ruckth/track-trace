@@ -79,11 +79,13 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   assert.equal(await page.getByRole("combobox",{name:"Rows per page"}).count(),0,"an empty Table has no pages to turn");
   await clearFilters();
   await dismissFilters(); await expectFilterCount(0);
-  await button("Archives").click(); await summary("Page 1 of 3 · 55 Tickets");
+  await button("Archives").click(); await summary("Page 1 of 1 · 1 Tickets");
   await page.getByRole("textbox",{name:"Search",exact:true}).fill("POS-0055"); await countRows(1); assert.match(await page.locator("tbody").innerText(),/Archived/);
   const restore=page.locator("tbody").getByRole("button",{name:/Restore/}); await restore.click(); await restore.waitFor({state:"hidden"});
-  assert.doesNotMatch(await page.locator("tbody").innerText(),/Archived/);
-  await page.getByRole("textbox", { name: "Search", exact: true }).fill(""); await button("Last page").click(); await button("Shrink").click(); await summary("Page 1 of 1 · 5 Tickets");
+  await page.getByText("No archived Tickets match “POS-0055”.",{exact:true}).waitFor();
+  await button("Archives").click(); await countRows(1); assert.doesNotMatch(await page.locator("tbody").innerText(),/Archived/);
+  await page.getByRole("textbox", { name: "Search", exact: true }).fill(""); await summary("Page 1 of 3 · 55 Tickets");
+  await button("Last page").click(); await button("Shrink").click(); await summary("Page 1 of 1 · 5 Tickets");
   assert.equal(await button("Next page").isDisabled(),true);
   await page.screenshot({path:shot("desktop"),fullPage:true});
   await button("Language").click(); await openFilters(); await button("เพิ่มตัวกรอง").click();
@@ -136,7 +138,7 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   }
 
   await page.setViewportSize({ width: 1440, height: 1000 });
-  // A constrained search keeps this standalone harness independent of Convex.
+  // A constrained search keeps this page independent of Convex.
   await page.getByRole("textbox", { name: "Search", exact: true }).fill("Ticket");
   await button("Board").click();
   await lane("new").waitFor();
@@ -201,16 +203,18 @@ try { await capture("explorer", "Ticket Explorer harness", async () => {
   await page.goto(`${process.env.BROWSER_BASE_URL ?? "http://127.0.0.1:5193"}/tests/browser/explorer.html?partial`);
   await page.setViewportSize({ width: 390, height: 844 });
   await openFilters(); await button("High or critical").click(); await dismissFilters();
-  await summary("2 matching among 20 loaded · 80 total");
+  await summary("2+ Tickets match");
+  await summary("2 of 80");
   await lane("new").getByRole("button", { name: "Load older Tickets", exact: true }).click();
-  await summary("4 matching among 40 loaded · 80 total");
+  await summary("4+ Tickets match");
+  await summary("4 of 80");
   const search = page.getByRole("textbox", { name: "Search", exact: true });
   await search.fill("Printer");
-  await summary("5 shown from the first 50 matches · Refine search");
+  await summary("8 Tickets match");
   await page.locator('[data-slot="kanban-board"]').waitFor();
   await button("Table").click();
-  await summary("5 shown from the first 50 matches · Refine search");
-  assert.equal(await page.locator("[data-ticket-id]").count(), 5);
+  await summary("8 Tickets match");
+  assert.equal(await page.locator("[data-ticket-id]").count(), 8);
   await openFilters(); await button("High or critical").click(); await dismissFilters();
   await summary("50 shown from the first 50 matches · Refine search");
   await search.fill("POS-0002");

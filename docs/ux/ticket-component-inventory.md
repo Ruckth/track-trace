@@ -71,7 +71,7 @@ dark, English and Thai), **C** `tests/browser/components.test.ts` (mounted harne
 | Action dropdown | `ui/dropdown-menu`, `ticket-row-action` | Live | X table row action, status menu |
 | Popover | `ui/popover` | Live (explorer filters, attachment rename); 8 px collision inset | X filter builder, W explorer filters |
 | Chips, tags & status marks | `ui/chip`, `ticket-tags`, `ticket-urgency`, `ticket-status-mark` | Live. One 20 px chip; status is a shaped mark plus its written name | G, C five shaped marks, forced colors, grayscale |
-| Section, rows, separator & scroll area | `ui/section`, `ui/separator`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
+| Section, rows & scroll area | `ui/section`, `ui/scroll-area` | Live | G, W phone surfaces, A axe scans |
 | Expandable section | `ui/disclosure` | Live. Loads on first open; the owner can refuse to close it | G, W detail sections |
 
 ## Inputs, filters & forms

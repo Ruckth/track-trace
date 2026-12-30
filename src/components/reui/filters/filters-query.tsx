@@ -1,9 +1,7 @@
 import type {
   FilterCombinator,
   FilterGroupNode,
-  FilterIssue,
   FilterNode,
-  FilterOperator,
   FilterQuery,
   FilterRule,
 } from "@/components/reui/filters/filters-types"
@@ -38,19 +36,6 @@ export function createFilterRule<V = unknown>(input: {
   }
   if (input.negated) rule.negated = true
   return rule
-}
-
-export function createFilterGroup<V = unknown>(input: {
-  id: string
-  combinator?: FilterCombinator
-  rules?: FilterNode<V>[]
-}): FilterGroupNode<V> {
-  return {
-    id: input.id,
-    type: "group",
-    combinator: input.combinator ?? "and",
-    rules: input.rules ?? [],
-  }
 }
 
 /** An empty query. The root is always a group, never a bare array. */
@@ -94,8 +79,7 @@ export interface FilterCondition {
 /**
  * Whether a rule says anything yet. A rule exists as soon as an attribute is
  * picked, so `operator: ""` is a real state: `flattenFilterConditions` leaves
- * it out, `countFilterRules` still counts it, and `collectFilterIssues` reports
- * it as `missing-operator`.
+ * it out and `countFilterRules` still counts it.
  */
 export function isFilterRuleComplete<V>(rule: FilterRule<V>): boolean {
   return rule.operator !== ""
@@ -142,155 +126,6 @@ export function countFilterRules<V>(query: FilterQuery<V>): number {
 /** Whether the query would match everything. */
 export function isFilterQueryEmpty<V>(query: FilterQuery<V>): boolean {
   return countFilterRules(query) === 0
-}
-
-/**
- * How an arity is answered for one rule. The caller resolves it, since arity
- * lives on the FIELD's operator list. `null` is a rule it cannot judge.
- */
-export type FilterArityResolver<V> = (
-  rule: FilterRule<V>
-) => FilterOperator["arity"] | null
-
-/** Runs a field's own `validate`. A resolver like `arityOf`: no schema here. */
-export type FilterValidateResolver<V> = (
-  rule: FilterRule<V>
-) => string | null | undefined | false
-
-/** A value slot the user has not filled in. `false` and `0` are values. */
-function isBlankFilterValue(value: unknown): boolean {
-  return value === undefined || value === null || value === ""
-}
-
-/**
- * Compares two range bounds, or gives up. Numbers, dates and ISO strings only:
- * inventing an order for a range of colour names would flag a correct filter as
- * reversed. `Date.parse` must parse BOTH strings before they are compared.
- */
-function compareFilterBounds(from: unknown, to: unknown): number | null {
-  if (typeof from === "number" && typeof to === "number") {
-    return Number.isNaN(from) || Number.isNaN(to) ? null : from - to
-  }
-  if (from instanceof Date && to instanceof Date) {
-    const a = from.getTime()
-    const b = to.getTime()
-    return Number.isNaN(a) || Number.isNaN(b) ? null : a - b
-  }
-  if (typeof from === "string" && typeof to === "string") {
-    const a = Date.parse(from)
-    const b = Date.parse(to)
-    return Number.isNaN(a) || Number.isNaN(b) ? null : a - b
-  }
-  return null
-}
-
-/**
- * Every reason a query cannot be run as written, in document order: the five
- * ways this builder can hold a condition that SILENTLY does the wrong thing.
- * `missing-operator` and `empty-group` carry no predicate and are dropped by
- * `flattenFilterConditions`; `missing-value` reaches the consumer with a
- * `values` array that is empty or all blank, which most backends read as
- * "match nothing"; `incomplete-range` is the same for a range and often
- * arrives with one bound FILLED, so an emptiness check will not catch it;
- * `reversed-range` is legal and matches nothing anywhere. A group of exactly
- * ONE node is NOT an issue (it is what "Convert to group" produces), and the
- * root is exempt from `empty-group`.
- */
-export function collectFilterIssues<V>(
-  query: FilterQuery<V>,
-  arityOf: FilterArityResolver<V>,
-  validateOf?: FilterValidateResolver<V>
-): FilterIssue[] {
-  const issues: FilterIssue[] = []
-
-  const visit = (group: FilterGroupNode<V>, isRoot: boolean) => {
-    if (!isRoot && group.rules.length === 0) {
-      issues.push({
-        nodeId: group.id,
-        column: "group",
-        reason: "empty-group",
-      })
-    }
-
-    for (const child of group.rules) {
-      if (isFilterGroup(child)) {
-        visit(child, false)
-        continue
-      }
-      // Asked FIRST: `null` means the caller cannot judge this rule at all, so
-      // even `missing-operator` would point at a control that is not on screen.
-      const arity = arityOf(child)
-      if (arity === null) continue
-
-      if (!isFilterRuleComplete(child)) {
-        issues.push({
-          nodeId: child.id,
-          column: "operator",
-          reason: "missing-operator",
-        })
-        continue
-      }
-
-      if (arity === "none") continue
-
-      const values =
-        child.value === undefined || child.value === null
-          ? []
-          : Array.isArray(child.value)
-            ? (child.value as unknown[])
-            : [child.value]
-
-      if (arity === "range") {
-        if (
-          values.length < 2 ||
-          isBlankFilterValue(values[0]) ||
-          isBlankFilterValue(values[1])
-        ) {
-          issues.push({
-            nodeId: child.id,
-            column: "value",
-            reason: "incomplete-range",
-          })
-          continue
-        }
-        const order = compareFilterBounds(values[0], values[1])
-        if (order !== null && order > 0) {
-          issues.push({
-            nodeId: child.id,
-            column: "value",
-            reason: "reversed-range",
-          })
-        }
-        continue
-      }
-
-      // `many` and `one` collapse here: both are unsatisfied by an empty list,
-      // and `one` normalises to a single-element list above.
-      if (values.length === 0 || values.every(isBlankFilterValue)) {
-        issues.push({
-          nodeId: child.id,
-          column: "value",
-          reason: "missing-value",
-        })
-        continue
-      }
-
-      // LAST, and only on a rule the primitive is already happy with: stacking
-      // a second message on one cell breaks the one-issue-per-node shape.
-      const message = validateOf?.(child)
-      if (message) {
-        issues.push({
-          nodeId: child.id,
-          column: "value",
-          reason: "custom",
-          message,
-        })
-      }
-    }
-  }
-
-  visit(query, true)
-  return issues
 }
 
 /** Locates a node and its parent. Returns null when the id is unknown. */
@@ -471,32 +306,6 @@ export function duplicateFilterNode<V>(
   )
 }
 
-export function setFilterCombinator<V>(
-  query: FilterQuery<V>,
-  groupId: string,
-  combinator: FilterCombinator
-): FilterQuery<V> {
-  return rewriteGroup(
-    query,
-    (group) => group.id === groupId,
-    (group) =>
-      group.combinator === combinator ? group : { ...group, combinator }
-  ) as FilterQuery<V>
-}
-
-export function toggleFilterCombinator<V>(
-  query: FilterQuery<V>,
-  groupId: string
-): FilterQuery<V> {
-  const found = findFilterNode(query, groupId)
-  if (!found || !isFilterGroup(found.node)) return query
-  return setFilterCombinator(
-    query,
-    groupId,
-    found.node.combinator === "and" ? "or" : "and"
-  )
-}
-
 /** Moves a node within its own group. Out of range moves are no-ops. */
 export function moveFilterNode<V>(
   query: FilterQuery<V>,
@@ -517,152 +326,6 @@ export function moveFilterNode<V>(
       const rules = [...group.rules]
       const [moved] = rules.splice(from, 1)
       rules.splice(to, 0, moved)
-      return { ...group, rules }
-    }
-  ) as FilterQuery<V>
-}
-
-/** Whether `id` names `node` itself or anything beneath it. */
-function containsFilterNode<V>(node: FilterNode<V>, id: string): boolean {
-  if (node.id === id) return true
-  if (isFilterRule(node)) return false
-  return node.rules.some((child) => containsFilterNode(child, id))
-}
-
-/**
- * Removes a node WITHOUT pruning what it empties. A move cannot reuse
- * `removeFilterNode`: it would delete the group the drop is aimed at.
- */
-function detachFilterNode<V>(
-  group: FilterGroupNode<V>,
-  id: string
-): FilterGroupNode<V> {
-  let changed = false
-  const rules: FilterNode<V>[] = []
-
-  for (const child of group.rules) {
-    if (child.id === id) {
-      changed = true
-      continue
-    }
-    if (isFilterGroup(child)) {
-      const next = detachFilterNode(child, id)
-      if (next !== child) changed = true
-      rules.push(next)
-      continue
-    }
-    rules.push(child)
-  }
-
-  return changed ? { ...group, rules } : group
-}
-
-/**
- * Moves a node into another group, at an index: the cross-parent form of
- * `moveFilterNode`, which only reorders within one parent. Refuses a group into
- * itself or a descendant, which would leave a cycle, and refuses the root.
- */
-export function moveFilterNodeTo<V>(
-  query: FilterQuery<V>,
-  id: string,
-  parentId: string,
-  index: number
-): FilterQuery<V> {
-  const found = findFilterNode(query, id)
-  if (!found || !found.parent) return query
-  if (containsFilterNode(found.node, parentId)) return query
-
-  const destination = findFilterNode(query, parentId)
-  if (!destination || !isFilterGroup(destination.node)) return query
-
-  // Within one parent the node's own slot disappears when it detaches, so
-  // indexes after it shift down by one: without this a drag down is a no-op.
-  const sameParent = found.parent.id === parentId
-  const target = sameParent && found.index < index ? index - 1 : index
-  if (sameParent && target === found.index) return query
-
-  return insertFilterNode(
-    detachFilterNode(query, id),
-    found.node,
-    parentId,
-    target
-  )
-}
-
-/**
- * Copies a node into a group at a position: the Alt path of the drag layer. Not
- * `duplicateFilterNode` then `moveFilterNodeTo`, which emits two queries for one
- * gesture and needs the id the first step minted and never returned. The clone
- * is taken BEFORE the insert, so copying a group into itself stays finite.
- */
-export function copyFilterNodeTo<V>(
-  query: FilterQuery<V>,
-  id: string,
-  parentId: string,
-  index: number,
-  nextId: () => string
-): FilterQuery<V> {
-  const found = findFilterNode(query, id)
-  if (!found || !found.parent) return query
-
-  const destination = findFilterNode(query, parentId)
-  if (!destination || !isFilterGroup(destination.node)) return query
-
-  return insertFilterNode(
-    query,
-    cloneFilterNode(found.node, nextId),
-    parentId,
-    index
-  )
-}
-
-/**
- * Wraps a node in a new group: the "Wrap in condition group" action, and the
- * keyboard path to nesting for a user who cannot drag.
- */
-export function wrapFilterNodeInGroup<V>(
-  query: FilterQuery<V>,
-  id: string,
-  groupId: string,
-  combinator: FilterCombinator = "or"
-): FilterQuery<V> {
-  const found = findFilterNode(query, id)
-  if (!found || !found.parent) return query
-
-  return rewriteGroup(
-    query,
-    (group) => group.id === found.parent!.id,
-    (group) => ({
-      ...group,
-      rules: group.rules.map((child) =>
-        child.id === id
-          ? createFilterGroup<V>({ id: groupId, combinator, rules: [child] })
-          : child
-      ),
-    })
-  ) as FilterQuery<V>
-}
-
-/**
- * Dissolves a group into its parent, splicing its rules in at the position the
- * group held so wrap and unwrap round-trip. The root, a rule id and an unknown
- * id each return the query unchanged.
- */
-export function unwrapFilterGroup<V>(
-  query: FilterQuery<V>,
-  groupId: string
-): FilterQuery<V> {
-  if (query.id === groupId) return query
-  const found = findFilterNode(query, groupId)
-  if (!found || !found.parent || !isFilterGroup(found.node)) return query
-
-  const dissolved = found.node
-  return rewriteGroup(
-    query,
-    (group) => group.id === found.parent!.id,
-    (group) => {
-      const rules = [...group.rules]
-      rules.splice(found.index, 1, ...dissolved.rules)
       return { ...group, rules }
     }
   ) as FilterQuery<V>
