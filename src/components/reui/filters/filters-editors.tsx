@@ -101,10 +101,10 @@ function filterFieldKey<V, O>(
 
 /**
  * The shared option service every option-backed editor receives: debouncing,
- * aborting, cursor paging and value-to-label resolution. A deliberate fork of
- * the cascader's async machinery. Resolution is two-tier: a ref cache written
- * in an EFFECT, plus the root's `FilterResolutionStore`, without which a
- * `loadOptions`-only field showed its raw id once the menu closed.
+ * aborting, cursor paging and value-to-label resolution. Resolution is
+ * two-tier: a ref cache written in an EFFECT, plus the root's
+ * `FilterResolutionStore`, without which a `loadOptions`-only field showed its
+ * raw id once the menu closed.
  */
 export function useFilterOptions<V, O>(
   field: FilterField<V, O> | undefined,
@@ -668,7 +668,7 @@ function FilterMenuPinKeeper({
       const rows = document
         .getElementById(`${baseId}-column-0`)
         ?.querySelectorAll<HTMLElement>('[data-slot="cascader-item"]')
-      // A WINDOWED list renders a subset, so row N is not order[N]. Leave it.
+      // Row N is order[N] only while every row is drawn.
       if (target < 0 || !rows || rows.length !== pending.order.length) {
         stop()
         return
@@ -986,11 +986,6 @@ export function FilterMenu({
     () => ({
       search: searchPlaceholder ?? labels.searchOptions,
       empty: labels.empty,
-      loading: labels.loading,
-      loadingMore: labels.loadingMore,
-      loadMore: labels.loadMore,
-      error: labels.error,
-      retry: labels.retry,
       // Named after the field, not the cascader's own "Top level" wording.
       rootLevel: ariaLabel,
       rootAnnouncement: (count: number) => `${ariaLabel}, ${labels.itemCount(count)}`,
@@ -1087,10 +1082,6 @@ export function FilterMenu({
               ? labels.loading
               : labels.empty}
         </CascaderEmpty>
-        {/*
-          Plain rows, DELIBERATELY not `CascaderVirtualItems`: windowing stands
-          `FilterMenuPinKeeper` down. The long lists are async and PAGE 25.
-        */}
         <CascaderList
           /**
            * Real layout space around the group rule, which is absolutely

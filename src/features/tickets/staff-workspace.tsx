@@ -57,7 +57,8 @@ import { cn } from "@/lib/utils";
 
 const TodayView = lazyWithPreload(() => import("./today-view").then(module => module.TodayView));
 const TickBar = lazy(() => import("./tick-bar").then(module => ({ default: module.TickBar })));
-const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
+const FileDropGate = lazy(() => import("@/components/file-drop-gate").then(module => ({ default: module.FileDropGate })));
+const loadFileDrop = () => import("./file-drop").then(module => module.FileDrop);
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 const KindFilterField = lazy(() => import("@/features/quotes/staff-list").then(module => ({ default: module.KindFilterField })));
 const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
@@ -231,8 +232,6 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     assignment: assignmentFilter, customer, rules: rules.condition,
     order: listView === "table" ? tableOrder(tableSort) : listView === "board" && laneSort !== "urgency" ? { sort: "number" } : { sort: "queue" },
   });
-  const [arrivalsAfter, setArrivalsAfter] = useState<number>();
-  const arrivals = useArrivals(exactProject ? project._id : undefined, arrivalsAfter);
   const listed = Boolean(project) && !data.loading;
   // Ticked Tickets belong to the list they were ticked in.
   const tickScope = `${project?.key}/${listView}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${query}/${JSON.stringify(rules.condition ?? null)}`;
@@ -261,6 +260,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
   // Archive has no status or assignment scope; its customer, filter rules and shortcut still apply.
   const filterCount = rules.count + Number(customer !== undefined) + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
+  // Only the Queue says what arrived, and only while nothing narrows it, so nothing else asks.
+  const [arrivalsAfter, setArrivalsAfter] = useState<number>();
+  const arrivalsShown = listView === "queue" && !onToday && !showArchived && !query && filterCount === 0;
+  const arrivals = useArrivals(exactProject && arrivalsShown ? project._id : undefined, arrivalsAfter);
   const clearFilters = () => {
     rules.reset();
     withSearch(() => { void nav.resetFilters(); });
@@ -361,7 +364,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     </Suspense>} />;
 
   return <main className="min-h-screen">
-    <Suspense><FileDrop /></Suspense>
+    <Suspense><FileDropGate load={loadFileDrop} /></Suspense>
     <a href={`#${skipTarget}`} className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded-md focus:bg-background focus:p-3 focus:ring-2" onClick={event => {
       event.preventDefault();
       const target = document.getElementById(skipTarget);

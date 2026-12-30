@@ -8,27 +8,20 @@ import {
 } from "@/components/reui/cascader/cascader-context"
 import {
   getCascaderCount,
-  getCascaderMoreParent,
   getCascaderPath,
-  isCascaderMoreNode,
 } from "@/components/reui/cascader/cascader-lib"
-import type {
-  CascaderLoadState,
-  CascaderNode,
-} from "@/components/reui/cascader/cascader-types"
+import type { CascaderNode } from "@/components/reui/cascader/cascader-types"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
 import { mergeProps } from "@base-ui/react/merge-props"
 import { useRender } from "@base-ui/react/use-render"
 
 import { cn } from "@/lib/utils"
-import { Spinner } from "@/components/ui/spinner"
-import { LoaderCircleIcon, MinusIcon, CheckIcon, RotateCwIcon, ChevronRightIcon } from "lucide-react"
+import { MinusIcon, CheckIcon, ChevronRightIcon } from "lucide-react"
 
 // Base UI extends its synthetic events with a handler-veto escape hatch.
 type VetoableEvent = { preventBaseUIHandler?: () => void }
 
-/** A row press. The veto hook is optional: an `as="button"` row is outside Base
- *  UI's listbox and gets a plain React event. */
+/** A row press. */
 export type CascaderRowEvent = React.MouseEvent<HTMLElement> & VetoableEvent
 
 // Each style's inline inset, as a variable: a row and its absolutely positioned
@@ -109,11 +102,6 @@ const CHECKBOX_MARK_CLASS =
   "text-primary-foreground! **:text-primary-foreground!"
 const INDICATOR_MARK_CLASS = "text-foreground! **:text-foreground!"
 
-// Milliseconds the pointer must rest on a branch row before
-// `expandTrigger="hover"` drills in: long enough that a pointer crossing the
-// column on its way elsewhere opens nothing, short enough to read as immediate.
-const CASCADER_HOVER_EXPAND_DELAY = 150
-
 export interface CascaderItemProps extends Omit<
   ComboboxPrimitive.Item.Props,
   "value" | "children" | "className" | "style" | "onClick" | "onMouseUp"
@@ -124,16 +112,10 @@ export interface CascaderItemProps extends Omit<
   onClick?: (event: CascaderRowEvent) => void
   onMouseUp?: (event: CascaderRowEvent) => void
   node: CascaderNode
-  /** Explicit render index. Required while virtualized and DELIBERATELY IGNORED
-   *  otherwise: it self-registers the row and breaks `aria-activedescendant`. */
-  index?: number
   /** Indentation depth. Drives `--cascader-indent` in tree mode. */
   depth?: number
   /** Renders the ancestor chain under the label, for deep-search results. */
   showPath?: boolean
-  /** `option` renders a real `Combobox.Item`; `button` renders identical markup
-   *  outside the listbox, for the ancestor columns in columns mode. */
-  as?: "option" | "button"
   /** Tree mode: this row is an expanded branch. */
   expanded?: boolean
   /** Indent each depth by this many pixels. Tree mode only. */
@@ -146,22 +128,10 @@ export interface CascaderItemProps extends Omit<
   selectable?: boolean
   /** Whether the node is currently selected. Defaults to the cascader's answer. */
   selected?: boolean
-  /** Some but not all of the loaded subtree selected. `cascade` only. */
+  /** Some but not all of the subtree selected. `cascade` only. */
   indeterminate?: boolean
   /** Selected nodes below this one, at any depth. Drives the trailing count. */
   selectedCount?: number
-  /** Paging row only: a request for this level is in flight. */
-  loading?: boolean
-  /** Paging row only: this level's last request failed. */
-  error?: boolean
-  /** Branch row only: this node's OWN children are being fetched. The chevron
-   *  (or, in tree mode, the expander) becomes a spinner IN PLACE, in the same
-   *  16px box: no skeleton row appears below, nothing reflows. */
-  childrenLoading?: boolean
-  /** Branch row only: the last fetch of this node's children failed. The same
-   *  box becomes the retry. The press path is unchanged: it goes through
-   *  `navigate`, which refires the failed level rather than moving. */
-  childrenError?: boolean
   children?: React.ReactNode
 }
 
@@ -169,10 +139,8 @@ export interface CascaderItemProps extends Omit<
  *  `preventBaseUIHandler()` on `onClick` (Enter too) and on `onMouseUp`. */
 const CascaderItem = React.memo(function CascaderItem({
   node,
-  index,
   depth,
   showPath = false,
-  as = "option",
   expanded,
   indent = 16,
   branch: branchProp,
@@ -180,10 +148,6 @@ const CascaderItem = React.memo(function CascaderItem({
   selected: selectedProp,
   indeterminate: indeterminateProp,
   selectedCount: selectedCountProp,
-  loading,
-  error,
-  childrenLoading = false,
-  childrenError = false,
   className,
   children,
   onClick,
@@ -204,14 +168,9 @@ const CascaderItem = React.memo(function CascaderItem({
     multiple,
     branchesSelectable,
     indicator: indicatorEnabled,
-    expandTrigger = "click",
     navigate,
-    navigateAt,
     toggleExpanded,
     commit,
-    virtualized,
-    loadMore,
-    retryLevel,
   } = useCascaderActions()
   // Render props come from an always-current context, or a closure goes stale.
   const { renderItem, renderLabel } = useCascaderRender()
@@ -279,7 +238,7 @@ const CascaderItem = React.memo(function CascaderItem({
   // commits, and under `cascade` that selected a whole subtree while the row
   // stayed collapsed, so expanding needs its own target. `stopPropagation`
   // before the veto, so Base UI's handler never runs, and no role: nesting
-  // one in `role="option"` fails axe. `navigate` fetches BEFORE it opens.
+  // one in `role="option"` fails axe.
   const handleExpanderClick = React.useCallback(
     (event: CascaderRowEvent) => {
       event.stopPropagation()
@@ -304,175 +263,15 @@ const CascaderItem = React.memo(function CascaderItem({
     (event: CascaderRowEvent) => {
       event.stopPropagation()
       veto(event)
-      if (node.disabled) return
-      // `navigate` falls through to `pushLevel`, which APPENDS: right in the
-      // deepest column, but from an ancestor column it duplicated the level and
-      // corrupted the path. `navigateAt` rebuilds the trail from this depth.
-      if (as === "button") navigateAt(node, depth ?? 0)
-      else navigate(node)
+      if (!node.disabled) navigate(node)
     },
-    [veto, node, as, navigateAt, depth, navigate]
+    [veto, node, navigate]
   )
 
   const handleChevronMouseUp = React.useCallback(
     (event: CascaderRowEvent) => veto(event),
     [veto]
   )
-
-  // Keeps focus in the search field: Base UI prevents the mousedown default for
-  // option rows, and focusing a `tabindex="-1"` trail row kills every key.
-  const handleButtonMouseDown = React.useCallback(
-    (event: React.MouseEvent<HTMLElement>) => {
-      event.preventDefault()
-    },
-    []
-  )
-
-  const handleButtonClick = React.useCallback(
-    (event: CascaderRowEvent) => {
-      onClick?.(event)
-      if (node.disabled) return
-      if (branch && !selectable) {
-        // Button rows only exist in the columns trail, where `depth` is the
-        // column's own depth, so navigating replaces the trail from here.
-        navigateAt(node, depth ?? 0)
-        return
-      }
-      if (selectable) commit(node)
-    },
-    [onClick, node, branch, selectable, navigateAt, depth, commit]
-  )
-
-  // The paging row's press, never a selection, whatever `selectable` says.
-  const handleMoreClick = React.useCallback(
-    (event: CascaderRowEvent) => {
-      onClick?.(event)
-      veto(event)
-      const parent = getCascaderMoreParent(node)
-      if (parent == null) return
-      if (error) retryLevel(parent)
-      else if (!loading) loadMore(parent)
-    },
-    [onClick, veto, node, error, loading, retryLevel, loadMore]
-  )
-
-  // `expandTrigger="hover"`: resting on a BRANCH row in the ACTIVE column drills
-  // in after a delay. The deepest column of columns mode only, and it never
-  // commits, so a pointer crossing the panel cannot change the value.
-  const hoverNavigates =
-    expandTrigger === "hover" &&
-    mode === "columns" &&
-    as === "option" &&
-    branch &&
-    !node.disabled
-  const hoverTimerRef = React.useRef<number | null>(null)
-
-  const cancelHoverNavigate = React.useCallback(() => {
-    if (hoverTimerRef.current == null) return
-    window.clearTimeout(hoverTimerRef.current)
-    hoverTimerRef.current = null
-  }, [])
-
-  const handleHoverPointerEnter = React.useCallback(() => {
-    cancelHoverNavigate()
-    hoverTimerRef.current = window.setTimeout(() => {
-      hoverTimerRef.current = null
-      navigate(node)
-    }, CASCADER_HOVER_EXPAND_DELAY)
-  }, [cancelHoverNavigate, navigate, node])
-
-  // Drilling in demotes this column to the trail WITHOUT unmounting the row, so
-  // a pending timer has to die or it fires `navigate` from an inactive column.
-  React.useEffect(() => {
-    if (!hoverNavigates) cancelHoverNavigate()
-  }, [hoverNavigates, cancelHoverNavigate])
-  React.useEffect(() => cancelHoverNavigate, [cancelHoverNavigate])
-
-  /* ------------------------------- paging row ------------------------------ */
-
-  if (isCascaderMoreNode(node)) {
-    const text = error
-      ? labels.error
-      : loading
-        ? node.count
-          ? labels.loadingMore
-          : labels.loading
-        : labels.loadMore
-
-    const moreStyle =
-      mode === "tree" && nodeDepth > 0
-        ? ({
-            ...style,
-            "--cascader-indent": `${nodeDepth * indent}px`,
-          } as React.CSSProperties)
-        : style
-
-    const moreShared = {
-      "data-slot": "cascader-item",
-      "data-more": "",
-      "data-state": error ? "error" : loading ? "loading" : "idle",
-      "data-depth": nodeDepth,
-      style: moreStyle,
-      className: cn(
-        ROW_SHELL_CLASS,
-        ROW_FLUSH_CLASS,
-        "text-muted-foreground justify-center gap-1.5 text-xs",
-        !error && !loading && "hover:text-foreground",
-        mode === "tree" &&
-          "ps-[calc(var(--cascader-row-inset,8px)_+_var(--cascader-indent,0px))]!",
-        className
-      ),
-    }
-
-    const moreBody = children ?? (
-      <>
-        {loading ? (
-          <LoaderCircleIcon className="size-3.5 animate-spin" aria-hidden />
-        ) : null}
-        <span>{text}</span>
-        {/* TEXT, not a button: a focusable element inside a `role="option"`
-            row is a `nested-interactive` violation. */}
-        {error ? (
-          <span className="text-foreground font-medium">{labels.retry}</span>
-        ) : null}
-      </>
-    )
-
-    if (as === "button") {
-      const buttonProps = { ...(props as React.ComponentProps<"button">) }
-      delete buttonProps["aria-setsize"]
-      delete buttonProps["aria-posinset"]
-      delete buttonProps["aria-level"]
-
-      return (
-        <button
-          type="button"
-          {...moreShared}
-          tabIndex={-1}
-          onClick={handleMoreClick}
-          {...buttonProps}
-        >
-          {moreBody}
-        </button>
-      )
-    }
-
-    return (
-      <ComboboxPrimitive.Item
-        {...moreShared}
-        value={node}
-        {...(virtualized && index != null ? { index } : null)}
-        {...(mode === "tree"
-          ? { role: "treeitem" as const, "aria-level": nodeDepth + 1 }
-          : null)}
-        onClick={handleMoreClick}
-        onMouseUp={veto}
-        {...props}
-      >
-        {moreBody}
-      </ComboboxPrimitive.Item>
-    )
-  }
 
   const itemState = {
     branch,
@@ -487,22 +286,18 @@ const CascaderItem = React.memo(function CascaderItem({
   const customLabel = renderLabel?.(node, itemState)
 
   // What the markup cannot say: a branch would announce "Person 24", a naked
-  // number. Trail rows are outside the listbox, so they need words for state.
+  // number.
   const srDetails = [
     branch ? labels.itemCount(count) : null,
     showsSelectedCount ? labels.selectedCount(selectedDescendants) : null,
     branch && mode !== "tree" ? labels.branchAffordance : null,
-    as === "button" && selected ? labels.selectedState : null,
-    // Option rows say this with `aria-checked="mixed"`; `role="button"` allows
-    // neither that nor `aria-selected`, so a trail row says it in words.
-    as === "button" && indeterminate ? labels.partiallySelectedState : null,
   ]
     .filter(Boolean)
     .map((detail) => `, ${detail}`)
     .join("")
 
   // Extracted because tree mode renders it INLINE at the head of the row. It
-  // reads `data-selected` off the ROW, so it also works on the trail rows.
+  // reads `data-selected` off the ROW.
   const checkbox = (
     <span
       data-slot="cascader-item-checkbox"
@@ -538,25 +333,17 @@ const CascaderItem = React.memo(function CascaderItem({
           data-slot="cascader-item-expander"
           /* Pure affordance: the row itself carries `aria-expanded`. */
           aria-hidden="true"
-          data-state={
-            childrenError ? "error" : childrenLoading ? "loading" : "idle"
-          }
+          data-state="idle"
           onClick={handleExpanderClick}
           onMouseUp={handleExpanderMouseUp}
           className={cn(
             "-ms-0.5",
-            childrenError ? "text-destructive" : "text-muted-foreground",
+            "text-muted-foreground",
             AFFORDANCE_BOX_CLASS,
-            AFFORDANCE_HOVER_CLASS,
-            childrenLoading && "pointer-events-none"
+            AFFORDANCE_HOVER_CLASS
           )}
         >
-          {childrenLoading ? (
-            <Spinner aria-hidden="true" className="size-4" />
-          ) : childrenError ? (
-            <RotateCwIcon className="size-4" />
-          ) : (
-            <ChevronRightIcon className={cn(
+          <ChevronRightIcon className={cn(
                                               "size-4 transition-transform",
                                               /* Collapsed it points INTO the level, so it mirrors; expanded
                                                  it points DOWN, the same in both writing modes, so the mirror
@@ -565,7 +352,6 @@ const CascaderItem = React.memo(function CascaderItem({
                                                  a no-op that only looked like it handled this. */
                                               expanded ? "rotate-90" : "rtl:-scale-x-100"
                                             )} />
-          )}
         </span>
       ) : mode === "tree" ? (
         // A LEAF's expander slot, reserved and empty: without it a leaf's label
@@ -648,28 +434,17 @@ const CascaderItem = React.memo(function CascaderItem({
               the count made a number pressable. */}
           <span
             data-slot="cascader-item-chevron"
-            data-state={
-              childrenError ? "error" : childrenLoading ? "loading" : "idle"
-            }
+            data-state="idle"
             onClick={selectable ? handleChevronClick : undefined}
             onMouseUp={selectable ? handleChevronMouseUp : undefined}
-            onMouseDown={as === "button" ? handleButtonMouseDown : undefined}
             className={cn(
               /* Cancels the box's outer slack, so the icon keeps its column. */
               "-me-0.5",
               AFFORDANCE_BOX_CLASS,
-              selectable && AFFORDANCE_HOVER_CLASS,
-              childrenError && "text-destructive",
-              childrenLoading && "pointer-events-none"
+              selectable && AFFORDANCE_HOVER_CLASS
             )}
           >
-            {childrenLoading ? (
-              <Spinner aria-hidden="true" className="size-4" />
-            ) : childrenError ? (
-              <RotateCwIcon className="size-4" />
-            ) : (
-              <ChevronRightIcon className="size-4 rtl:-scale-x-100" />
-            )}
+            <ChevronRightIcon className="size-4 rtl:-scale-x-100" />
           </span>
         </span>
       ) : null}
@@ -692,17 +467,6 @@ const CascaderItem = React.memo(function CascaderItem({
       {/* No trailing indicator when a tree's box led the row, or when
           `indicator={false}` opted out. See `showsIndicator`. */}
       {selectable && !leadingCheckbox && showsIndicator ? (
-        as === "button" ? (
-          // No ItemIndicator outside Base UI: `data-selected` drives it.
-          (multiple || selected) && (
-            <span
-              data-slot="cascader-item-indicator"
-              className={INDICATOR_CLASS}
-            >
-              {indicator}
-            </span>
-          )
-        ) : (
           <ComboboxPrimitive.ItemIndicator
             /* Kept mounted for a partial selection too: the row is not
                selected, so Base UI would unmount the box the dash lives in. */
@@ -716,7 +480,6 @@ const CascaderItem = React.memo(function CascaderItem({
           >
             {indicator}
           </ComboboxPrimitive.ItemIndicator>
-        )
       ) : null}
     </>
   )
@@ -763,38 +526,10 @@ const CascaderItem = React.memo(function CascaderItem({
     ),
   }
 
-  if (as === "button") {
-    const buttonProps = { ...(props as React.ComponentProps<"button">) }
-    // `role="button"` allows none of these, so they are dropped, not passed.
-    delete buttonProps["aria-setsize"]
-    delete buttonProps["aria-posinset"]
-    delete buttonProps["aria-level"]
-
-    return (
-      <button
-        type="button"
-        {...shared}
-        /* Focus stays in the search input; the trail uses ArrowLeft. */
-        tabIndex={-1}
-        disabled={node.disabled}
-        aria-disabled={node.disabled || undefined}
-        onClick={handleButtonClick}
-        onMouseDown={handleButtonMouseDown}
-        {...buttonProps}
-      >
-        {body}
-      </button>
-    )
-  }
-
   return (
     <ComboboxPrimitive.Item
       {...shared}
       value={node}
-      /* THE one gate for the explicit index: supply one outside virtualized mode
-         and the first arrow key leaves `aria-activedescendant` pointing at
-         nothing. */
-      {...(virtualized && index != null ? { index } : null)}
       disabled={node.disabled}
       /* Conditional spread, never `role={... : undefined}`: `mergeProps`
          iterates own keys, so `undefined` would delete `role="option"`. */
@@ -810,12 +545,6 @@ const CascaderItem = React.memo(function CascaderItem({
       /* Only ever `mixed`: a selected row already says so with `aria-selected`,
          and two selection attributes on one row is noise. */
       {...(indeterminate ? { "aria-checked": "mixed" as const } : null)}
-      {...(hoverNavigates
-        ? {
-            onPointerEnter: handleHoverPointerEnter,
-            onPointerLeave: cancelHoverNavigate,
-          }
-        : null)}
       onClick={handleClick}
       onMouseUp={handleMouseUp}
       {...props}
@@ -848,51 +577,18 @@ function CascaderItemPath({ node }: { node: CascaderNode }) {
   )
 }
 
-/** Every load-derived prop a row needs. A PAGING row reports the level it
- *  belongs to, a BRANCH row the level it OWNS; mutually exclusive, so one call
- *  answers both. Exported because a memoised row cannot read them itself. */
-export function getCascaderMoreProps(
-  node: CascaderNode,
-  loadStates: ReadonlyMap<string, CascaderLoadState>
-): {
-  loading: boolean
-  error: boolean
-  childrenLoading: boolean
-  childrenError: boolean
-} {
-  const parent = getCascaderMoreParent(node)
-  if (parent == null) {
-    const own = loadStates.get(node.value)
-    return {
-      loading: false,
-      error: false,
-      childrenLoading: !!own?.loading,
-      childrenError: !!own?.error,
-    }
-  }
-  const state = loadStates.get(parent)
-  return {
-    loading: !!state?.loading,
-    error: !!state?.error,
-    childrenLoading: false,
-    childrenError: false,
-  }
-}
-
 export interface CascaderItemsProps {
   /** Replaces the default row for every item. */
   children?: (node: CascaderNode, index: number) => React.ReactNode
 }
 
-/** Whatever the active view is: the current level, the deepest column, or the
- *  flattened tree rows. Lives here so `cascader.tsx` never imports a row
- *  component, which would cycle with the context. `index` is deliberately not
- *  passed; see `CascaderItemProps`. */
+/** Whatever the active view is: the current level or the flattened tree rows.
+ *  Lives here so `cascader.tsx` never imports a row component, which would
+ *  cycle with the context. */
 function CascaderItems({ children }: CascaderItemsProps) {
   const { mode, isBranch, isSelectable, isSelected, isIndeterminate } =
     useCascaderActions()
-  const { renderedItems, deepResults, treeRows, loadStates } =
-    useCascaderState()
+  const { renderedItems, deepResults, treeRows } = useCascaderState()
   const showPath = deepResults !== null
 
   // Answered once here, as plain booleans, so `React.memo` can skip a row.
@@ -914,7 +610,6 @@ function CascaderItems({ children }: CascaderItemsProps) {
               selectable={isSelectable(row.node)}
               selected={isSelected(row.node)}
               indeterminate={isIndeterminate(row.node)}
-              {...getCascaderMoreProps(row.node, loadStates)}
               aria-setsize={row.setSize}
               aria-posinset={row.posInSet}
             />
@@ -938,7 +633,6 @@ function CascaderItems({ children }: CascaderItemsProps) {
             selectable={isSelectable(node)}
             selected={isSelected(node)}
             indeterminate={isIndeterminate(node)}
-            {...getCascaderMoreProps(node, loadStates)}
             aria-setsize={renderedItems.length}
             aria-posinset={i + 1}
           />

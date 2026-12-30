@@ -12,17 +12,12 @@ export interface CascaderNode<T = unknown> {
   icon?: React.ReactNode
   description?: string
   children?: CascaderNode<T>[]
-  /** Declares a branch before load; async nodes read as leaves without it. */
+  /** Declares a branch whose children are not listed. */
   hasChildren?: boolean
-  /** Trailing count. Defaults to known children; set it for async nodes. */
+  /** Trailing count. Defaults to known children. */
   count?: number
   disabled?: boolean
   keywords?: string[]
-  /**
-   * Only read on a node nested inside a `getChildren` result. For the level a
-   * node OWNS the authoritative signal is that level's `CascaderLoadResult`.
-   */
-  hasMore?: boolean
   data?: T
 }
 
@@ -45,7 +40,7 @@ export interface CascaderActionItem {
 }
 
 /** Panel layout. See the docs for the keyboard map of each. */
-export type CascaderMode = "drill" | "columns" | "tree"
+export type CascaderMode = "drill" | "tree"
 
 export type CascaderSearchScope = "level" | "deep"
 
@@ -96,7 +91,7 @@ export interface CascaderFlatNode<T = unknown> {
   /** Known children, or a declared `hasChildren`. */
   branch: boolean
   expanded: boolean
-  /** Sibling count, plus one when the level has a paging row. */
+  /** Sibling count. */
   setSize: number
   /** One-based index among siblings. */
   posInSet: number
@@ -108,51 +103,6 @@ export type CascaderPathSegment<T = unknown> =
   | { type: "ellipsis"; hidden: CascaderNode<T>[] }
 
 /**
- * Async load state for one node's children. Deliberately WITHOUT a `status`
- * field: "declared a branch, never fetched" and "fetched and genuinely empty"
- * are told apart by MAP MEMBERSHIP, and a second source of that truth would
- * eventually disagree with the first.
- */
-export interface CascaderLoadState {
-  loading: boolean
-  error: boolean
-  hasMore: boolean
-  /** Opaque cursor handed back to `getChildren` for the next page. */
-  cursor?: string
-}
-
-/** Why a level was fetched. `resolve`: `resolveValue` hit an unloaded node. */
-export type CascaderLoadReason =
-  | "level"
-  | "more"
-  | "prefetch"
-  | "retry"
-  | "resolve"
-
-/** Argument handed to `getChildren`. */
-export interface CascaderLoadContext {
-  /** Aborted when the request is superseded or the popup closes. */
-  signal: AbortSignal
-  cursor?: string
-  reason?: CascaderLoadReason
-}
-
-/** Value returned by `getChildren`. A bare array is also accepted. */
-export interface CascaderLoadResult<T = unknown> {
-  items: CascaderNode<T>[]
-  nextCursor?: string
-  /** Defaults to whether `nextCursor` was supplied. */
-  hasMore?: boolean
-}
-
-/** Argument handed to `onSearch`. */
-export interface CascaderSearchContext {
-  signal: AbortSignal
-  /** The path the user is searching within, deepest last. */
-  path: string[]
-}
-
-/**
  * Every user facing string, so the primitive ships no hardcoded copy. The
  * callbacks take plain labels, not nodes: a `CascaderNode<T>` parameter would
  * force this object to carry the item generic. `*Announcement` is live-region.
@@ -160,12 +110,6 @@ export interface CascaderSearchContext {
 export interface CascaderLabels {
   search: string | ((parentLabel?: string) => string)
   back: string
-  /** A level's FIRST page. `loadingMore` is the next, `loadMore` its idle row. */
-  loading: string
-  loadingMore: string
-  loadMore: string
-  error: string
-  retry: string
   empty: string
   /** Rendered by `CascaderValue` when `display="count"`. */
   selectedCount: (count: number) => string
@@ -179,11 +123,6 @@ export interface CascaderLabels {
   itemCount: (count: number) => string
   /** Appended to a branch row's name outside tree mode: it opens another list. */
   branchAffordance: string
-  /** Columns-trail rows are plain buttons, so they carry no `aria-selected`. */
-  selectedState: string
-  /** Same for the mixed state, which a `role="button"` row may not carry. */
-  partiallySelectedState: string
-  columnsLabel: string
   actionsLabel: string
   submenuAffordance: string
   panelLabel: string
@@ -205,5 +144,4 @@ export interface CascaderLabels {
     count: number,
     selecting: boolean
   ) => string
-  searchingAnnouncement: string
 }

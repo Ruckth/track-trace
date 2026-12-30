@@ -7,7 +7,6 @@ import type {
   CascaderFlatNode,
   CascaderIndex,
   CascaderLabels,
-  CascaderLoadState,
   CascaderMode,
   CascaderNode,
   CascaderSearchScope,
@@ -23,16 +22,6 @@ import type {
 /* -------------------------------------------------------------------------- */
 /*                                Shared types                                */
 /* -------------------------------------------------------------------------- */
-
-export interface CascaderColumn<T = unknown> {
-  parent: CascaderNode<T> | null
-  items: CascaderNode<T>[]
-  depth: number
-  /** The node in this column that is drilled into, if any. */
-  activeValue: string | null
-  /** Whether this is the deepest column, the one Base UI owns. */
-  active: boolean
-}
 
 export interface CascaderItemState<T = unknown> {
   branch: boolean
@@ -64,19 +53,10 @@ export interface CascaderStateContextValue<T = unknown> {
   deepResults: CascaderNode<T>[] | null
   /** What `Combobox.Root` is currently rendering, in render order. */
   renderedItems: CascaderNode<T>[]
-  columns: CascaderColumn<T>[]
   treeRows: CascaderFlatNode<T>[]
   selectedValues: string[]
   /** Selected nodes below each value, at any depth. Absent means zero. */
   selectedDescendants: ReadonlyMap<string, number>
-  /**
-   * Per level, keyed by parent value or `CASCADER_ROOT_KEY`. MEMBERSHIP is the
-   * discriminator: no entry means never fetched, an entry with no `loading`, no
-   * `error` and no children means fetched and genuinely empty.
-   */
-  loadStates: ReadonlyMap<string, CascaderLoadState>
-  /** Async search, `null` when idle. Separate: a search belongs to no level. */
-  searchState: CascaderLoadState | null
   announcement: string
 }
 
@@ -116,45 +96,18 @@ export interface CascaderActionsContextValue<T = unknown> {
   branchesSelectable: boolean
   /** Draws the SINGLE-SELECT check and its gutter. Ignored in multi-select. */
   indicator: boolean
-  expandTrigger?: "click" | "hover"
   actions: CascaderActionItem[]
   searchScope: CascaderSearchScope
   maxHeight?: number | string
   inline: boolean
   invalid: boolean
   /**
-   * Id prefix; columns are `${baseId}-column-${depth}`. The SCHEME is contract:
+   * Id prefix; the list is `${baseId}-column-0`. The SCHEME is contract:
    * the filters primitive's `FilterMenuPinKeeper` restores its highlight across
    * a live re-pin through `${baseId}-column-0` and the `cascader-item` slot.
    */
   baseId: string
   labels: CascaderLabels
-
-  /**
-   * Whether rows are WINDOWED. Also handed to `Combobox.Root`, which is what
-   * makes an explicit row `index` legal: forwarding one while this is false
-   * makes `aria-activedescendant` resolve to nothing. Latched per level.
-   */
-  virtualized: boolean
-  /** Mounts a windowing renderer, returns its unregister. LAYOUT effect only. */
-  registerVirtualRenderer: () => () => void
-  /** The root's `virtualize` prop. `undefined` means "decide by count". */
-  virtualize?: boolean
-  virtualizeThreshold: number
-  estimateRowSize: number
-  overscan: number
-
-  /** Tells "this level is empty" from "not fetched yet" before a load state. */
-  hasLoader: boolean
-  /** Next page of a level. Latched: a page with nothing new is not re-asked. */
-  loadMore: (parentKey: string) => void
-  retryLevel: (parentKey: string) => void
-  /**
-   * Evicts one level's async cache, `null` for the root, so membership reads
-   * never-loaded. A level that is on screen when evicted refetches at once.
-   */
-  invalidateLevel: (value: string | null) => void
-
   /** Index as of the last commit. Use in the stable callbacks, not `index`. */
   getIndex: () => CascaderIndex<T>
   getState: () => CascaderStateContextValue<T>
@@ -180,11 +133,9 @@ export interface CascaderActionsContextValue<T = unknown> {
    * for its node and reason; pass `reason` only when the caller knows better.
    */
   setSelection: (values: string[], reason?: CascaderChangeReason) => void
-  /** Commits a node, for rows outside the listbox such as ancestor columns. */
+  /** Commits a node, for rows outside the listbox. */
   commit: (node: CascaderNode<T>) => void
   navigate: (node: CascaderNode<T>) => void
-  /** Into `node` as a child of `depth`, replacing anything deeper. */
-  navigateAt: (node: CascaderNode<T>, depth: number) => void
   /** Never undefined: falls back to a remembered label, then a synthetic node. */
   resolveNode: (value: string) => CascaderNode<T>
   isBranch: (node: CascaderNode<T>) => boolean
@@ -258,7 +209,7 @@ export interface CascaderHighlight {
  * An external store, deliberately NOT React state: `onItemHighlighted` fires on
  * every arrow key AND every pointer move over the list, so `setState` would
  * re-render the whole root at mousemove rate. A store re-renders subscribers
- * only, which inside the primitive is the virtualizer.
+ * only, which here is the filters' highlight keeper.
  */
 export interface CascaderHighlightStore {
   subscribe: (onStoreChange: () => void) => () => void
