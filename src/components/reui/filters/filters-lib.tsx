@@ -12,8 +12,7 @@ import type {
 /* -------------------------------------------------------------------------- */
 
 /**
- * One menu size for the chip's kebab and the builder's three menus, which draw
- * the same rows. `w-max` OVERRIDES the shadcn content width, which pins to the
+ * The size of the chip's menu. `w-max` OVERRIDES the shadcn content width, which pins to the
  * anchor and hides horizontal overflow, so a menu hung off a 28px icon button
  * CUT every longer row. Floor 128px, down from 224px: the rows run about 130px,
  * and five of the eight styles already floor a dropdown there (luma, maia and
@@ -35,8 +34,7 @@ export const FILTER_MENU_CLASS =
 export const FILTER_MENU_LABEL_CLASS = "min-w-0 truncate"
 
 /**
- * The FIELD PICKER's panel, shared by the Add filter popover and the advanced
- * row's attribute cell so one schema is never drawn at two widths. `w-auto`
+ * The FIELD PICKER's panel, inside the Add filter popover. `w-auto`
  * grows to the longest row, so the 224px floor (down from 256px) only decides
  * the reported case: a flat schema of short names in a mostly empty panel.
  * Measured: 224px still clears the search input, the breadcrumb and a leaf
@@ -261,18 +259,6 @@ export function isFilterFieldSelectable<V, O>(
   return isFilterBranch(field) ? Boolean(field.selectable) : true
 }
 
-/**
- * Whether the SHIPPED pickers may commit a field: leaves only. A row that both
- * drills in and commits cannot disambiguate a click - its chevron and child
- * count promise "opens a list", so the press that opened it also filtered on
- * the parent and dismissed the picker. `selectable` stays honoured by
- * `isFilterFieldSelectable` for a chrome that separates the two.
- */
-export function isFilterFieldPickable<V, O>(field: FilterField<V, O>): boolean {
-  if (field.disabled) return false
-  return !isFilterBranch(field)
-}
-
 /** Trailing count for a branch row. */
 export function getFilterFieldCount<V, O>(field: FilterField<V, O>): number {
   return field.count ?? field.fields?.length ?? 0
@@ -299,8 +285,7 @@ export type FilterPathSegment<V = unknown, O = unknown> =
 
 /**
  * Shortens an ancestor chain to at most `maxSegments` names, on the cascader's
- * arithmetic so the chip's path and the builder's attribute cell cannot round
- * differently. The adapter is POSITIONAL because a `FilterField`'s `id` is
+ * arithmetic. The adapter is POSITIONAL because a `FilterField`'s `id` is
  * unique only among its siblings, so the index is the only key that survives a
  * collapser keyed on `value`. Default `"none"`: no upgrade shortens a path.
  */
@@ -325,18 +310,6 @@ export function collapseFilterPath<V, O>(
 /* -------------------------------------------------------------------------- */
 /*                                 Combinator                                 */
 /* -------------------------------------------------------------------------- */
-
-export type FilterCombinatorSlot = "where" | "toggle" | "echo"
-
-/**
- * Which of the three forms the combinator slot before rule `index` takes. A
- * group has exactly ONE combinator, so only one slot may be interactive: three
- * editable "and"s down a column would imply three independent choices.
- */
-export function filterCombinatorSlot(index: number): FilterCombinatorSlot {
-  if (index === 0) return "where"
-  return index === 1 ? "toggle" : "echo"
-}
 
 /* -------------------------------------------------------------------------- */
 /*                                   Matching                                 */

@@ -6,6 +6,7 @@ import { askName } from "./domain/line_people";
 import { actOnTalk } from "./domain/line_talk";
 import { internalJobAction, internalJobMutation, internalJobQuery } from "./functions";
 import { openLineSecret } from "./line_crypto";
+import { chatOf } from "./domain/line";
 
 /** A tap or a request, or a message the AI read: each may hold a sealed LINE id until the name is known. */
 const from = v.union(v.id("lineTalkEvents"), v.id("lineAiIntakes"));
@@ -26,7 +27,7 @@ export const nameless = internalJobQuery({
   handler: async (ctx, { eventId }) => {
     const event = await ctx.db.get(eventId), bot = event && await ctx.db.get(event.botId);
     const chat = !event ? null : "chatId" in event ? await ctx.db.get(event.chatId)
-      : await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", event.botId).eq("lineChatId", event.lineChatId)).unique();
+      : await chatOf(ctx, event.botId, event.lineChatId);
     return event?.senderCipher && bot?.state === "active" && chat?.state === "active"
       ? { senderCipher: event.senderCipher, tokenCipher: bot.tokenCipher, kind: chat.kind, lineChatId: chat.lineChatId } : null;
   },

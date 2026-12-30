@@ -20,6 +20,7 @@ import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { retireUnlinkedPages } from "./pages";
 import { applyTicketChange } from "./tickets";
+import { ticketByNumber } from "./ticket_search";
 
 type Ctx = QueryCtx | MutationCtx;
 type Plan = Doc<"ticketStepPlans">;
@@ -37,8 +38,7 @@ const partsOf = (ctx: Ctx, ticketId: Id<"tickets">) =>
 
 async function ticketByReference(ctx: Ctx, reference: string) {
   const ref = parseTicketReference(reference);
-  const doc = ref && await ctx.db.query("tickets")
-    .withIndex("by_project_ticket", q => q.eq("projectKey", ref.projectKey).eq("ticketNumber", ref.ticketNumber)).unique();
+  const doc = ref && await ticketByNumber(ctx, ref);
   if (!doc) throw new Error("TICKET_UNAVAILABLE");
   return doc._id;
 }

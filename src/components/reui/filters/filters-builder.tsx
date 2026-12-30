@@ -87,8 +87,7 @@ export interface FilterFieldPickerProps {
 }
 
 /**
- * Fully controlled, not draft-driven, so ONE picker serves both the create
- * popover (driven by the draft reducer) and an advanced row (its own state).
+ * Fully controlled, not draft-driven: the caller owns the path and the query.
  */
 export function FilterFieldPicker<V, O>({
   path,

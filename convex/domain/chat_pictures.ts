@@ -55,8 +55,10 @@ async function newsStillShown(ctx: QueryCtx, noticeId: Id<"lineNotices">) {
   return !!notice && notice.takenBackAt === undefined && !!await admittedLineProject(ctx, notice.projectId);
 }
 
+export const copyNamed = (ctx: Reader, name: string) => ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
+
 export async function mayOpenChatPicture(ctx: QueryCtx, name: string) {
-  const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
+  const copy = await copyNamed(ctx, name);
   if (copy?.state !== "ready") return false;
   if (copy.noticeId) return await newsStillShown(ctx, copy.noticeId);
   return await lineTalkEnabled(ctx) && await stillChosen(ctx, copy);
@@ -88,7 +90,7 @@ export async function reserveCopy(ctx: MutationCtx, input: Pick<Copy, "order" | 
 
 /** The file is stored. False when it was taken back meanwhile. */
 export async function keepCopy(ctx: MutationCtx, name: string) {
-  const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
+  const copy = await copyNamed(ctx, name);
   if (copy?.state !== "writing") return false;
   // A page's pictures stay while the page does; a photo stays once a close uses it.
   // A news picture has no Ticket: the notice keeps it once it is written.
@@ -109,7 +111,7 @@ export async function takeBack(ctx: MutationCtx, copies: readonly Copy[]) {
 }
 
 export async function takeBackCopy(ctx: MutationCtx, name: string) {
-  const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
+  const copy = await copyNamed(ctx, name);
   if (copy) await takeBack(ctx, [copy]);
 }
 
@@ -124,7 +126,7 @@ export async function takeBackTicket(ctx: MutationCtx, ticketId: Id<"tickets">, 
 
 /** The file is removed, so its row goes. */
 export async function forgetCopy(ctx: MutationCtx, name: string) {
-  const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
+  const copy = await copyNamed(ctx, name);
   if (copy?.state === "gone") await ctx.db.delete(copy._id);
 }
 
@@ -133,8 +135,6 @@ export function newsPictureUrl(name: string) {
   const host = mediaFilesHost()?.url;
   return host ? `${host}${chatPicturePath(name)}` : undefined;
 }
-
-export const copyNamed = (ctx: Reader, name: string) => ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
 
 /** LINE shows a picture only from an https address. Without one, messages go without pictures. */
 function openAddress() {

@@ -25,6 +25,7 @@ import { mutationOperation, queryOperation } from "./operation";
 import { readableTicket, requireWritableTicket } from "./operations";
 import { requireUsableProject } from "./projects";
 import { hasLegacyAccess, mediaCleanupEnabled, requireLegacyAccess } from "../pilot_access";
+import { ticketByNumber } from "./ticket_search";
 
 export const STAGING_TTL_MS = 15 * 60 * 1000;
 export const PAGE_SWEEP_LIMIT = 10;
@@ -89,8 +90,7 @@ function sameActor(row: Doc<"ticketPages">, actor: AnyActor) {
 async function ticketByReference(ctx: Ctx, reference: string) {
   const ref = parseTicketReference(reference);
   if (!ref) throw new Error("TICKET_UNAVAILABLE");
-  const doc = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
-    q.eq("projectKey", ref.projectKey).eq("ticketNumber", ref.ticketNumber)).unique();
+  const doc = await ticketByNumber(ctx, ref);
   if (!doc) throw new Error("TICKET_UNAVAILABLE");
   return doc;
 }

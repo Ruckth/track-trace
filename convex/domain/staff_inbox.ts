@@ -47,31 +47,29 @@ export async function setStaffPreference(ctx: MutationCtx, projectId: Id<"projec
   else await ctx.db.insert("staffInboxPreferences", { projectId, staffId, ...next });
 }
 
-// Called only by the mutation committing the corresponding Ticket change. A replay
-// of an existing create or assignment receipt never reaches this insertion.
-export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, staffId: string, eventId: Id<"ticketAssignmentEvents">) {
+/** An alert of one category about a Ticket, unless this person has turned it off or the Project is not open. */
+async function alertAboutTicket(ctx: MutationCtx, ticket: Doc<"tickets">, staffId: string, category: "assignment" | "mention",
+  about: Pick<Doc<"staffInbox">, "assignmentEventId" | "noteId">) {
   const preference = await staffPreferences(ctx, ticket.projectId, staffId);
-  if (!categoryEnabled(preference, "assignment")) return;
+  if (!categoryEnabled(preference, category)) return;
   const project = await activeDeploymentProject(ctx, ticket.projectId);
   if (!project) return;
   await addItem(ctx, {
-    projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "assignment", staffId, assignmentEventId: eventId,
-    visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "assignment"),
+    projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category, staffId, ...about,
+    visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, category),
     ...epochStamp(await inboxEpoch(ctx)),
   });
 }
 
+// Called only by the mutation committing the corresponding Ticket change. A replay
+// of an existing create or assignment receipt never reaches this insertion.
+export async function notifyAssignee(ctx: MutationCtx, ticket: Doc<"tickets">, staffId: string, eventId: Id<"ticketAssignmentEvents">) {
+  await alertAboutTicket(ctx, ticket, staffId, "assignment", { assignmentEventId: eventId });
+}
+
 /** A team note names this person. The caller alerts each person once for a note. */
 export async function notifyMention(ctx: MutationCtx, ticket: Doc<"tickets">, staffId: string, noteId: Id<"ticketNotes">) {
-  const preference = await staffPreferences(ctx, ticket.projectId, staffId);
-  if (!categoryEnabled(preference, "mention")) return;
-  const project = await activeDeploymentProject(ctx, ticket.projectId);
-  if (!project) return;
-  await addItem(ctx, {
-    projectVisibilityVersion: project.inboxVisibilityVersion ?? 0, projectId: ticket.projectId, ticketId: ticket._id, category: "mention", staffId, noteId,
-    visibilityVersion: ticket.inboxVisibilityVersion ?? 0, preferenceGeneration: generation(preference, "mention"),
-    ...epochStamp(await inboxEpoch(ctx)),
-  });
+  await alertAboutTicket(ctx, ticket, staffId, "mention", { noteId });
 }
 
 type ReplyEvent = NonNullable<Doc<"staffInbox">["event"]>;

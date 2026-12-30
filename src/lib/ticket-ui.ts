@@ -3,12 +3,6 @@ import type { TicketStatus } from "@/lib/types";
 /** The workflow, in order. A ticket only ever moves forward through it. */
 export const STATUS_ORDER: TicketStatus[] = ["new", "acknowledged", "in_progress", "waiting", "done"];
 
-export function nextTicketStatus(status: TicketStatus): TicketStatus | null {
-  const index = STATUS_ORDER.indexOf(status);
-  if (index < 0 || index === STATUS_ORDER.length - 1) return null;
-  return STATUS_ORDER[index + 1];
-}
-
 /**
  * How far a ticket has travelled through the workflow, for the card's progress
  * bar: the step it is on (1-based) and the share of the way to `done`.

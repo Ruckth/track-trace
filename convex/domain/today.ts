@@ -12,9 +12,8 @@ import { TODAY_GROUP_IDS, type TodayGroupId } from "../../shared/ticket-today";
 import { queryOperation } from "./operation";
 import { requireUsableProject } from "./projects";
 import { summaryReader } from "./reads";
-import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
+import { requireRoutingStaff, routingStaffDirectory, routingStaffReader, STAFF_DIRECTORY } from "./routing_identity";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
-import { STAFF_DIRECTORY } from "./staff_list";
 import { LOAD_COUNT } from "./staff_load";
 
 type Ticket = Doc<"tickets">;

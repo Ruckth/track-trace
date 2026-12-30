@@ -10,8 +10,6 @@ export const EXIT = {
   remote: 6,
 } as const;
 
-type ExitCode = (typeof EXIT)[keyof typeof EXIT];
-
 export class TicketCliError extends Error {
   constructor(readonly code: string, message: string, readonly exitCode: number, readonly hint?: string) {
     super(message);

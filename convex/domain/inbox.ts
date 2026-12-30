@@ -5,14 +5,14 @@ import { queueLineNews } from "./line_news";
 import { readOnce } from "./read_once";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
+import { membershipOf } from "./projects";
 
 type Reader = Pick<QueryCtx, "db">;
 
 export async function inboxMembership(ctx: Reader, projectId: Id<"projects">, customerId: Id<"customers">) {
   const project = await activeDeploymentProject(ctx, projectId);
   if (!project) return null;
-  return ctx.db.query("projectMembers")
-    .withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique();
+  return membershipOf(ctx, projectId, customerId);
 }
 
 /**
@@ -70,7 +70,7 @@ export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets
   if (!members.length) return;
   const project = await activeDeploymentProject(ctx, ticket.projectId), epoch = epochStamp(await inboxEpoch(ctx));
   const said = alert.kind === "reply" ? (await ctx.db.get(alert.messageId))!._creationTime : undefined;
-  const recent = said === undefined ? [] : await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(RECENT);
+  const recent = said === undefined ? [] : await recentItems(ctx, ticket._id);
   for (const member of members) {
     let newFrom = said;
     if (newFrom !== undefined) for (const item of recent) {
@@ -88,17 +88,19 @@ export async function recordCustomerAlert(ctx: MutationCtx, ticket: Doc<"tickets
 
 /** Items of one Ticket that are looked through, newest first. One piece of news is an item for each person it went to. */
 const RECENT = 400;
+const recentItems = (ctx: Reader, ticketId: Id<"tickets">) =>
+  ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(RECENT);
 
 /** Whether this person has an item about this ask, read or not. */
 export async function hasAskAlert(ctx: Reader, ticketId: Id<"tickets">, askId: Id<"customerAsks">, customerId: Id<"customers">) {
-  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(RECENT);
+  const items = await recentItems(ctx, ticketId);
   return items.some(item => item.askId === askId && item.customerId === customerId);
 }
 
 /** The unread items about these asks, of everybody who has one. */
 export async function unreadAskAlerts(ctx: Reader, ticketId: Id<"tickets">, askIds: Id<"customerAsks">[]) {
   if (!askIds.length) return [];
-  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(RECENT);
+  const items = await recentItems(ctx, ticketId);
   return items.filter(item => item.askId && askIds.includes(item.askId) && item.readAt === undefined);
 }
 
@@ -123,7 +125,7 @@ export async function dropUnreadAskAlerts(ctx: MutationCtx, ticketId: Id<"ticket
 
 /** A status change that was taken back is no longer news. */
 export async function dropUnreadUpdate(ctx: MutationCtx, ticketId: Id<"tickets">, eventId: Id<"ticketEvents">) {
-  const items = await ctx.db.query("customerInbox").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).order("desc").take(RECENT);
+  const items = await recentItems(ctx, ticketId);
   for (const item of items) if (item.eventId === eventId && item.readAt === undefined) await ctx.db.delete(item._id);
 }
 
@@ -149,8 +151,4 @@ export async function customerInboxReader(ctx: Reader, member: Doc<"projectMembe
       ticket.projectId !== member.projectId || (ticket.inboxVisibilityVersion ?? 0) !== item.visibilityVersion) return null;
     return ticket;
   };
-}
-
-export async function visibleInboxTicket(ctx: Reader, item: Doc<"customerInbox">, member: Doc<"projectMembers">) {
-  return (await customerInboxReader(ctx, member))(item);
 }

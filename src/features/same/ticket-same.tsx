@@ -9,6 +9,7 @@ import { Loading } from "@/components/ui/loading";
 import type { Ticket } from "@/lib/types";
 import { useSameActions, useSameHint } from "./adapters/convex";
 import { useSameCopy } from "./same-copy";
+import { useJoinSame } from "./use-join-same";
 
 const SamePicker = lazy(() => import("./same-picker").then(module => ({ default: module.SamePicker })));
 const SameDialog = lazy(() => import("./same-dialog").then(module => ({ default: module.SameDialog })));
@@ -18,11 +19,10 @@ export function TicketSame({ ticket, onOpenTicket }: { ticket: Ticket; onOpenTic
   const archived = ticket.lifecycle === "archived";
   const [open, setOpen] = useState<Id<"sharedProblems">>();
   const hint = useSameHint(ticket._id, !archived && !ticket.same && ticket.status === "new");
-  const { join, leave } = useSameActions();
+  const join = useJoinSame();
   async function add(sharedId: Id<"sharedProblems">) {
     try {
-      const done = await join({ ticketId: ticket._id, with: { sharedId } });
-      if (done.added.length) toast.success(copy.put, { action: { label: copy.undo, onClick: () => { void leave({ ticketIds: done.added }).catch(failure => toast.error(copy.say(failure))); } } });
+      await join({ ticketId: ticket._id, with: { sharedId } });
     } catch (failure) { toast.error(copy.say(failure)); }
   }
   const shared = ticket.same;

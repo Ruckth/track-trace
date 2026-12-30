@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { cn, useSettled } from "@/lib/utils";
 import { businessNameKey, CUSTOMERS_LIMIT } from "../../../shared/customers";
 import { useCustomersElsewhere, useCustomersFound, type CustomerRow } from "./adapters/customers";
 import { useCustomersCopy } from "./customers-copy";
@@ -18,15 +18,6 @@ type Item = { id: string; name: string; businessId?: Id<"businesses">; people: P
 const sameItem = (a: Item, b: Item) => a.id === b.id;
 /** Stands in the list until the names are there. An empty list would lose the mark on its first row, and the names that come in would get none. */
 const waiting: Item[] = [{ id: "loading", name: "", people: [], kind: "loading" }];
-/** Words typed quickly ask the server once. */
-function useSettled(value: string) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), 250);
-    return () => clearTimeout(timer);
-  }, [value]);
-  return settled;
-}
 
 /** The Combobox gives its input an id of its own, so it is given the one that the label of the Field names. */
 function NameInput({ input, onLeave, ...props }: ComponentProps<typeof Input> & { input: RefObject<HTMLInputElement | null>; /** The field is left with the keyboard. */ onLeave: () => void }) {
@@ -101,7 +92,7 @@ export function CustomerPicker({ projectId, customers, value, onChange, onTyping
     setHeld(undefined);
     onTyping?.(words !== "");
   }
-  const search = useSettled(typed.trim());
+  const search = useSettled(typed.trim(), 250);
   const elsewhere = useCustomersElsewhere(projectId, mayAdd ? search : "");
   // A chosen customer that the list does not hold is looked up by its name, for its people.
   const unlisted = value?.businessId && customers && !customers.some(row => row.businessId === value.businessId) ? value.name : "";

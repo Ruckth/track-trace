@@ -6,20 +6,18 @@
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc } from "../_generated/dataModel";
-import type { QueryCtx } from "../_generated/server";
 import { ticketStatus } from "../schema";
 import { readCondition } from "../../shared/ticket-queue";
 import { listFilterArgs, personFilter, rowFilter } from "./list_filter";
 import { queryOperation } from "./operation";
 import { requireUsableProject } from "./projects";
 import { summaryReader } from "./reads";
-import { requireRoutingStaff, routingStaffDirectory } from "./routing_identity";
+import { requireRoutingStaff, routingStaffDirectory, STAFF_DIRECTORY } from "./routing_identity";
 
 /** How many rows one filtered page looks through, so that one match far down is found in few pages. */
 export const FILTER_ROWS = 500;
 const FILTER_MATCHES = 200;
 const PAGE_BYTES = 4 * 1024 * 1024;
-export const STAFF_DIRECTORY = 200;
 
 type Ticket = Doc<"tickets">;
 

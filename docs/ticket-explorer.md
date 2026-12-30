@@ -4,7 +4,7 @@ Staff can switch between Board and Table without losing search or filters. Both 
 
 Created/updated ranges include both entire dates in the browser's local timezone, using next-day calendar arithmetic (including daylight-saving changes). Incomplete editor drafts do not filter. Urgency is read-only: existing 1–100 scores can be filtered inclusively; Unset matches absent scores and sorts last in either direction. This change does not calculate or edit urgency.
 
-Table columns sort before pagination, with deterministic ID tie-breaking. Rows per page are 10/25/50. Criteria changes reset the page; live data shrinkage clamps it. Table pagination never feeds the Board: all matching active Tickets remain available for status counts and drag operations. Board preserves its existing status/workflow order. Its Resolved lane shows the Tickets that still wait for the customer's check and those just resolved on this Board; finished ones are folded under “Finished”, and a search or a status filter shows them in place. Showing archives adds archived matches to the table and to the existing separate board archive section.
+Table columns sort before pagination, with deterministic ID tie-breaking. Rows per page are 10/25/50. Criteria changes reset the page; live data shrinkage clamps it. Table pagination never feeds the Board: all matching active Tickets remain available for status counts and drag operations. Board preserves its existing status/workflow order. Its Resolved lane shows the Tickets that still wait for the customer's check and those just resolved on this Board; finished ones are folded under “Finished”, and a search or a status filter shows them in place. The archive lists only archived Tickets, as a list or a table and never on the Board; a restored Ticket leaves it.
 
 ## Workspace links
 
@@ -16,7 +16,7 @@ Ticket links use the opaque Ticket ID. The workspace reads the Ticket through `g
 
 ## Scale and authorization
 
-The explorer consumes Project-scoped, bounded `api.tickets.pageTickets` summaries. Filters, sorting and table totals apply to loaded Tickets; the UI states this scope and offers controls to load older Tickets. Board lanes retain their independent server pages and totals. Tag labels are joined on bounded reads, and tag management APIs require staff access.
+The explorer consumes Project-scoped, bounded `api.tickets.pageTickets` summaries. The server applies the filters and, without a search, the order. `TicketExplorer` shows what the workspace passes it, and a count ends in “+” while older Tickets can still be loaded. Board lanes retain their independent server pages and totals. Tag labels are joined on bounded reads, and tag management APIs require staff access.
 
 Text search runs on the indexed server query before summaries reach the browser, so full descriptions remain searchable even when the displayed excerpt is truncated. Search returns at most 50 matches per lifecycle and indicates when more exist. Project access and [who may read a Ticket](identity.md) are enforced by domain operations: a customer searches the Tickets of their own business through the index's `businessId`, and a colleague's Restricted Ticket is dropped before anything is counted. Staff can narrow a search to one customer, and the filter is part of the index too.
 

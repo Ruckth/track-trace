@@ -35,7 +35,7 @@ const CUSTOMER_WORKSPACE_BYTES = 75_550;
 // Problems and Requests in the staff list: the filter by kind and why work cannot start yet, on top of Today (+0.4 KB, and 0.3 KB of room).
 // And the small mark of a shared problem on each row, with the cached read behind it (+0.45 KB, and 0.3 KB of room).
 // A Request's close goes through the workspace's resolve, and ticks follow the list (+0.3 KB, and 0.3 KB of room).
-const STAFF_WORKSPACE_BYTES = 109_450;
+const STAFF_WORKSPACE_BYTES = 107_750;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).

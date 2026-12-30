@@ -6,7 +6,6 @@ import { t3Identity, type T3Admission } from "./t3_identity";
 import { v, ConvexError, type ObjectType, type PropertyValidators } from "convex/values";
 import { query, mutation, action, internalQuery, internalMutation, internalAction, httpAction } from "./_generated/server";
 import type { QueryCtx, MutationCtx, ActionCtx } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
 import type { RegisteredMutation } from "convex/server";
 import { components } from "./_generated/api";
 import { requireActor, requirePendingIdentity } from "./session_auth";

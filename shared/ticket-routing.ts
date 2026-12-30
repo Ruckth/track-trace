@@ -23,4 +23,3 @@ export function evaluateTicketRule(
 }
 
 export type TicketRoutingClassification = { product?: string; symptom?: string; restricted: boolean };
-export type TicketAssignmentFilter = "mine" | "unassigned";

@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import { admittedLineProject } from "./domain/line";
+import { admittedLineProject, chatOf } from "./domain/line";
 import { fromLine } from "./domain/line_chat_name";
 import { lineTalkOn } from "./domain/line_news";
 import { createLine } from "./adapters/line";
@@ -72,8 +72,7 @@ export const finish = internalJobMutation({
     const { botId, lineChatId, kind, type, timestamp } = event;
     const bot = await ctx.db.get(botId);
     const project = bot && await admittedLineProject(ctx, bot.projectId);
-    const chat = await ctx.db.query("lineChats").withIndex("by_bot_chat",
-      q => q.eq("botId", botId).eq("lineChatId", lineChatId)).unique();
+    const chat = await chatOf(ctx, botId, lineChatId);
     const members = type === "memberJoined" || type === "memberLeft";
     const leaving = type === "leave" || type === "unfollow";
     const stale = chat && (timestamp < chat.lastEventAt || (members && timestamp < (chat.lastMembershipAt ?? 0))

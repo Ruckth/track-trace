@@ -9,6 +9,7 @@ import { namesMoney } from "../../shared/line-messages";
 import { asksToStart } from "../../shared/page-questions";
 import { ownsTicket, type LiveActor } from "../authz";
 import { isColleague } from "./businesses";
+import { membershipOf } from "./projects";
 
 type Ask = Doc<"customerAsks">;
 /** `theirs`: somebody else has to answer it, by name. */
@@ -42,7 +43,7 @@ export async function decidesAbout(ctx: Pick<QueryCtx, "db">, reader: LiveActor,
   const { ownerCustomerId, projectId } = ticket, person = ownerCustomerId && await ctx.db.get(ownerCustomerId);
   // Somebody who has moved away, is disabled or has left the Project cannot open it any more.
   return person?.status === "active" && isColleague(reader, person)
-    && await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique() ? person.displayName : "";
+    && await membershipOf(ctx, projectId, person._id) ? person.displayName : "";
 }
 
 /**

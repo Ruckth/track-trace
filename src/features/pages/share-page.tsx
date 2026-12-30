@@ -1,7 +1,8 @@
-import { Component, lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link2, ListChecks, Lock, Share2, UserRound, X } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
+import { Boundary } from "@/components/ui/boundary";
 import { Button } from "@/components/ui/button";
 import { Choice } from "@/components/ui/choice";
 import { Dialog, DialogFooter } from "@/components/ui/dialog";
@@ -19,13 +20,6 @@ import { ShareApps } from "./share-apps";
 import { outsideLine } from "../../../shared/ticket-pages";
 
 const GroupPreview = lazy(() => import("./group-preview").then(module => ({ default: module.GroupPreview })));
-
-/** A backend one release behind has nothing to show, and sharing still works. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
 
 type Audience = "customer" | "link" | "staff";
 export type SharedPage = { _id: Id<"ticketPages">; template?: string; audience?: "staff" | "customer"; priced?: true; url?: string; customerUrl?: string };
@@ -116,7 +110,8 @@ export function SharePage({ ticketId, page, name, hasCustomer }: { ticketId: Id<
         {tells && <Field label={copy.message}>
           <Textarea rows={2} maxLength={2000} value={message} onChange={event => setMessage(event.target.value)} />
         </Field>}
-        {tells && <Quiet><Suspense fallback={null}><GroupPreview ticketId={ticketId} pageId={page._id} name={name} pictures={pictures} onPictures={setPictures} /></Suspense></Quiet>}
+        {/* A backend one release behind has nothing to show, and sharing still works. */}
+        {tells && <Boundary><Suspense fallback={null}><GroupPreview ticketId={ticketId} pageId={page._id} name={name} pictures={pictures} onPictures={setPictures} /></Suspense></Boundary>}
         {audience === now && url && <ShareApps url={url} name={name} />}
         <DialogFooter onCancel={() => setOpen(false)}>
           <Button type="submit" disabled={audience === now}>{audience === "staff" ? copy.takeBack : copy.share}</Button>

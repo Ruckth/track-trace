@@ -7,7 +7,6 @@ import {
   validateProjectName,
 } from "../shared/ticket-numbers";
 import { formatTicketNumber } from "../shared/ticket-numbers";
-import { nextTicketStatus } from "../src/lib/ticket-ui";
 import { pickProject } from "../src/lib/projects";
 
 test("formats Ticket references with the required Project key", () => {
@@ -62,11 +61,4 @@ test("the URL's Project wins, otherwise the first available Project", () => {
   assert.equal(pickProject(projects, "GONE")?.key, "APP");
   assert.equal(pickProject(projects, null)?.key, "APP");
   assert.equal(pickProject([], "POS"), null);
-});
-
-test("advances status without wrapping Done", () => {
-  assert.equal(nextTicketStatus("new"), "acknowledged");
-  assert.equal(nextTicketStatus("acknowledged"), "in_progress");
-  assert.equal(nextTicketStatus("waiting"), "done");
-  assert.equal(nextTicketStatus("done"), null);
 });

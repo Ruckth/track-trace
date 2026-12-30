@@ -21,7 +21,7 @@ import { decidesAbout, onPricedPage, priceRule } from "./ask_price";
 import { PAGE_START, PAGE_START_YES, priceAccepted } from "../../shared/page-questions";
 import { PRICE_ASK } from "../../shared/price-ask";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
-import { customerWriterReader, isColleague } from "./businesses";
+import { customerWriterReader } from "./businesses";
 import { queueLineNews } from "./line_news";
 import { lineWriterReader } from "./line_people";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";

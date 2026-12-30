@@ -34,7 +34,7 @@ const sortOrders = (["createdAt", "updatedAt", "urgencyScore", "status", "title"
 const serverFields: readonly SortField[] = ["ticketNumber", "createdAt", "updatedAt", "urgencyScore"];
 
 /** Adapted from @reui/c-table-14 and @reui/c-pagination-15 for real Tickets. */
-export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText, summary, serverSorted, more, need, stopped, onMore, busyMore, ticks }: {
+export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPageSize, onSelect, onMove, onRestore, busy, emptyText, serverSorted, more, need, stopped, onMore, busyMore, ticks }: {
   items: ExplorerTicket[]; sort: ExplorerSort; onSort: (sort: ExplorerSort) => void;
   page: number; onPage: (page: number) => void; pageSize: number; onPageSize: (size: number) => void;
   onSelect: OpenTicket;
@@ -42,8 +42,6 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   onRestore: RestoreTicket;
   busy?: ReadonlySet<string>;
   emptyText: string;
-  /** What the Table covers. It shares a line with the sorting. */
-  summary?: string;
   /** `items` arrive in order from the server, a page at a time. */
   serverSorted?: boolean;
   more?: boolean;
@@ -85,8 +83,7 @@ export function TicketTable({ items, sort, onSort, page, onPage, pageSize, onPag
   };
   const visiblePages = [...new Set([1, result.page - 1, result.page, result.page + 1, result.pages])].filter((n) => n > 0 && n <= result.pages).sort((a,b) => a-b);
   return <section className="min-w-0 space-y-3" aria-label={c.table}>
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1", !summary && "2xl:hidden")}>
-      {summary && <p role="status" className="text-xs text-muted-foreground">{summary}</p>}
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 2xl:hidden">
       {/* Until every column fits, some can only be sorted here. */}
       <label className="ms-auto flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground 2xl:hidden">{c.sort}
         <Select className="w-auto" value={`${sort.field}:${sort.direction}`}

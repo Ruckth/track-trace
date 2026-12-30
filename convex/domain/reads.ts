@@ -10,19 +10,19 @@ import { queryOperation } from "./operation";
 import { openAsksFor, type OpenAsk } from "./ask_price";
 import { customerReader, replyReader } from "./businesses";
 import { parseSearch } from "../../shared/search-pieces";
-import { scanRanked, SEARCH_SCAN_BYTES } from "./ticket_search";
+import { scanRanked, SEARCH_SCAN_BYTES, ticketByNumber } from "./ticket_search";
 import { readCondition } from "../../shared/ticket-queue";
 import { listFilterArgs, personFilter, rowFilter } from "./list_filter";
 import { readOnce } from "./read_once";
 import { requireRoutingStaff } from "./routing_identity";
 import { type StartNeed, startNeeds, type TicketKind, declinedClose } from "../../shared/request";
-import { ticketKind } from "../quote_schema";
 import { legacyMediaEnabled } from "../pilot_access";
 import { requireUsableProject } from "./projects";
 import { stepSummary, type StepSummary } from "./step_summary";
 import { canReadTicket, hasCustomer, type LiveActor } from "../authz";
 import { sameMark } from "./same";
 import { withAddresses } from "./media_files";
+import { OPEN_STATUSES } from "../../shared/ticket-status-words";
 
 type PublicTag = Pick<Doc<"ticketTags">, "_id" | "name" | "color">;
 
@@ -270,7 +270,6 @@ export const laneTotals = queryOperation({
 });
 
 const SEARCH_LIMIT = 50;
-export const OPEN_STATUSES = ["new", "acknowledged", "in_progress", "waiting"] as const;
 const CUSTOMER_ACTIVE_STATUSES = ["new", "acknowledged", "in_progress"] as const;
 
 /** The index ranks each status independently and does not expose comparable
@@ -323,8 +322,7 @@ export const searchTickets = queryOperation({
     if (!parsed) return { matches: [], hasMore: false };
     const reference = parseTicketReference(search);
     if (reference) {
-      const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
-        q.eq("projectKey", reference.projectKey).eq("ticketNumber", reference.ticketNumber)).unique();
+      const row = await ticketByNumber(ctx, reference);
       const visible = row && row.projectId === project._id && row.lifecycle === args.lifecycle
         && (!args.activeOnly || row.status !== "done" && (ctx.actor.role === "staff" || row.status !== "waiting"))
         && (args.status === undefined || row.status === args.status)

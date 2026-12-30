@@ -5,7 +5,7 @@ import type {
 } from "@/components/reui/filters/filters-types"
 
 /**
- * The filter builder's step machine. Pure: no React, Base UI or shadcn import,
+ * The Add filter step machine. Pure: no React, Base UI or shadcn import,
  * so the whole create and amend flow is a table test in node with no DOM.
  *
  * Arity arrives ON THE ACTION, which keeps the reducer free of the schema index

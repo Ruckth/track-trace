@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { admittedLineProject, currentAssistantOptIn } from "./line";
+import { admittedLineProject, currentAssistantOptIn, chatOf, isLineId } from "./line";
 import { answersByItself } from "./line_mode";
 import { currentLineLifecycle } from "./line_ai_review";
 import { readLineAiConnection } from "./line_ai_settings";
@@ -119,10 +119,6 @@ function lineAiEnabled(): boolean {
   return process.env.LINE_AI_ENABLED === "true";
 }
 
-function shortId(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= 256;
-}
-
 function isFileMessageType(value: unknown): value is Infer<typeof lineAiFileType> {
   return value === "image" || value === "video" || value === "file";
 }
@@ -228,8 +224,6 @@ function tidyText(rawText: string, spans: MentionSpan[], others: MentionSpan[] =
   return { text, ...(kept.length ? { tags: kept } : {}) };
 }
 
-export const normalizeTriggerText = (rawText: string, spans: MentionSpan[]) => tidyText(rawText, spans).text;
-
 /** The words of a message as they are kept: without the bot's own tag, and noting where others are tagged. */
 export function triggerWords(rawText: string, mention: unknown) {
   const { hasSelf, spans } = parseSelfMentions(mention, rawText.length);
@@ -251,21 +245,21 @@ export function extractLineAiEvent(value: unknown): ExtractedLineAiEvent | undef
   const { type, timestamp, source, webhookEventId, mode } = fields;
   // A module taking control of the chat does not cancel the sender's withdrawal.
   if (mode !== undefined && mode !== "active" && (mode !== "standby" || type !== "unsend")) return;
-  if (!shortId(webhookEventId) || typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)
+  if (!isLineId(webhookEventId) || typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)
     || timestamp < 0 || !source || typeof source !== "object") return;
 
   const src = source as Record<string, unknown>;
   const chatKind = src.type;
   if (chatKind !== "group" && chatKind !== "room" && chatKind !== "user") return;
   const lineChatId = src[chatKind === "group" ? "groupId" : chatKind === "room" ? "roomId" : "userId"];
-  if (!shortId(lineChatId)) return;
-  const senderUserId = chatKind === "user" ? lineChatId : (shortId(src.userId) ? src.userId : undefined);
+  if (!isLineId(lineChatId)) return;
+  const senderUserId = chatKind === "user" ? lineChatId : (isLineId(src.userId) ? src.userId : undefined);
 
   if (type === "unsend") {
     const unsend = fields.unsend;
     if (!unsend || typeof unsend !== "object") return;
     const messageId = (unsend as Record<string, unknown>).messageId;
-    if (!shortId(messageId)) return;
+    if (!isLineId(messageId)) return;
     return {
       eventType: "unsend",
       webhookEventId,
@@ -281,7 +275,7 @@ export function extractLineAiEvent(value: unknown): ExtractedLineAiEvent | undef
   const message = fields.message;
   if (!message || typeof message !== "object") return;
   const msg = message as Record<string, unknown>;
-  if (!shortId(msg.id)) return;
+  if (!isLineId(msg.id)) return;
 
   if (msg.type === "text") {
     if (typeof msg.text !== "string") return;
@@ -355,7 +349,7 @@ export async function trimLineAiEvents(botId: string, rawEvents: unknown[]): Pro
         ...(extracted.tags ? { tags: extracted.tags } : {}),
         senderCipher: await sealLineSecret(extracted.senderUserId),
         personDigest: await opaqueLinePersonDigest(botId, extracted.senderUserId),
-        ...(shortId(replyToken) ? { replyToken } : {}),
+        ...(isLineId(replyToken) ? { replyToken } : {}),
       });
     } else {
       parsed.push({
@@ -511,9 +505,7 @@ async function handleTextEvent(
   const text = event.text.trim().slice(0, LINE_AI_MAX_TEXT_LENGTH);
   if (!text) return;
 
-  const chat = await ctx.db.query("lineChats")
-    .withIndex("by_bot_chat", q => q.eq("botId", bot._id).eq("lineChatId", event.lineChatId))
-    .unique();
+  const chat = await chatOf(ctx, bot._id, event.lineChatId);
   if (!isEligibleAssistantChat(bot, chat, event.kind, event.timestamp, authority.projectVisibilityVersion)
     || !await currentLineLifecycle(ctx, chat)) return;
   if (await hasDedupEvent(ctx, bot._id, event.webhookEventId)) return;
@@ -612,9 +604,7 @@ async function handleFileEvent(
 ) {
   if (!event.senderDigest || event.senderDigest.length > 128) return;
 
-  const chat = await ctx.db.query("lineChats")
-    .withIndex("by_bot_chat", q => q.eq("botId", bot._id).eq("lineChatId", event.lineChatId))
-    .unique();
+  const chat = await chatOf(ctx, bot._id, event.lineChatId);
   if (!isEligibleAssistantChat(bot, chat, event.kind, event.timestamp, authority.projectVisibilityVersion)
     || !await currentLineLifecycle(ctx, chat)) return;
   if (await hasDedupEvent(ctx, bot._id, event.webhookEventId)) return;
@@ -670,9 +660,7 @@ async function handleUnsendEvent(
   projectVisibilityVersion: number,
   onSchedule?: LineAiScheduleHook,
 ) {
-  const chat = await ctx.db.query("lineChats")
-    .withIndex("by_bot_chat", q => q.eq("botId", bot._id).eq("lineChatId", event.lineChatId))
-    .unique();
+  const chat = await chatOf(ctx, bot._id, event.lineChatId);
   if (!chat || chat.projectId !== bot.projectId || chat.kind !== event.kind) return;
   if (event.timestamp < chat.joinedAt) return;
   if (await hasDedupEvent(ctx, bot._id, event.webhookEventId)) return;

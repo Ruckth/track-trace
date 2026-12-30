@@ -1,4 +1,4 @@
-import { activeProjects, publicProject, projectByKey } from "./domain/projects";
+import { activeProjects, publicProject, projectByKey, membershipOf } from "./domain/projects";
 import { dropIfEmpty } from "./domain/ticket_customer";
 import { actorQuery, internalJobMutation, ownerMutation, staffQuery } from "./functions";
 /**
@@ -75,10 +75,7 @@ export const removeProjectMember = ownerMutation({
   args: { projectId: v.id("projects"), customerId: v.id("customers") },
   handler: async (ctx, args) => {
     if (!await activeDeploymentProject(ctx, args.projectId)) throw new Error("PROJECT_NOT_FOUND");
-    const row = await ctx.db
-      .query("projectMembers")
-      .withIndex("by_project", (q) => q.eq("projectId", args.projectId).eq("customerId", args.customerId))
-      .unique();
+    const row = await membershipOf(ctx, args.projectId, args.customerId);
     if (!row) return;
     await ctx.db.delete(row._id);
     await dropIfEmpty(ctx, args.projectId, (await ctx.db.get(args.customerId))?.businessId);

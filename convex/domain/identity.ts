@@ -16,7 +16,7 @@ import { isLockedOut, planFailure, type GuardConfig } from "../login_guard";
 import { activeDeploymentProject, epochStamp, namedIdentityEpoch, requireNamedEpoch } from "../pilot_access";
 import { readPilotSettings } from "../../shared/pilot-settings";
 import { customerCredentialIsCurrent, identityRecoveryAdmission } from "../identity_recovery_access";
-import { linkBusiness, linkMemberships, ownBusiness } from "./businesses";
+import { linkBusiness, ownBusiness } from "./businesses";
 import { isMember } from "./projects";
 
 type Ctx = QueryCtx | MutationCtx;

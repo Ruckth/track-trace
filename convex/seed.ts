@@ -4,7 +4,7 @@ import { internalJobAction, internalJobMutation } from "./functions";
 import { components, internal } from "./_generated/api";
 import { linkBusiness } from "./domain/businesses";
 import { applyTicketChange, createTicketRecord } from "./domain/tickets";
-import { requireUsableProject } from "./domain/projects";
+import { requireUsableProject, membershipOf } from "./domain/projects";
 import { ensureFixtureCustomer, ensureFixtureStaff, fixtureAccess, LOCAL_CUSTOMERS, LOCAL_STAFF, mintFixtureSession } from "./local_identity";
 import { actorFields, newTicketOwnership } from "./authz";
 import { ticketRequestFingerprintInput } from "../shared/ticket-contracts";
@@ -36,8 +36,7 @@ export const install = internalJobMutation({
     for (const input of LOCAL_CUSTOMERS) customers.push(await ensureFixtureCustomer(ctx, input));
     const project = projects[0];
     for (const customer of customers) {
-      const membership = await ctx.db.query("projectMembers").withIndex("by_project", q =>
-        q.eq("projectId", project._id).eq("customerId", customer._id)).unique();
+      const membership = await membershipOf(ctx, project._id, customer._id);
       if (!membership) await ctx.db.insert("projectMembers", { projectId: project._id, customerId: customer._id, createdAt: now });
       if (customer.businessId) await linkBusiness(ctx, project._id, customer.businessId);
     }
@@ -172,7 +171,7 @@ export const largeBatch = internalJobMutation({
     if (![0, 25, 50, 75, 100, 125].includes(args.start) || args.sessions.length !== 3) throw new Error("INVALID_INPUT");
     const accesses = await Promise.all(args.sessions.map(session => fixtureAccess(ctx, session)));
     for (const { actor } of accesses) if (actor.role === "customer") {
-      const membership = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", args.projectId).eq("customerId", actor.customerId)).unique();
+      const membership = await membershipOf(ctx, args.projectId, actor.customerId);
       if (!membership) await ctx.db.insert("projectMembers", { projectId: args.projectId, customerId: actor.customerId, createdAt: Date.now() });
     }
     const statuses = ["new", "acknowledged", "in_progress", "waiting", "done"] as const;

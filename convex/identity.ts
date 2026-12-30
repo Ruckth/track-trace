@@ -24,6 +24,7 @@ import {
 import { activeDeploymentProject, epochStamp, namedIdentityEpoch, requireClosedPilot, requireCurrentPilotEpoch, requireNamedEpoch } from "./pilot_access";
 import { keyIssuanceAvailable } from "./t3_config";
 import { staffInvitationIntent } from "../shared/staff-invitation-intent";
+import { membershipOf } from "./domain/projects";
 
 // ------------------------------------------------------------------ Convex Auth user callbacks
 
@@ -482,8 +483,7 @@ export const previewCustomerInvitation = publicIdentityQuery("invite-preview")({
     const live = await liveAdmission(ctx);
     const viewer = live?.admission && live.sessionUserId === live.admission.userId && live.admission.revokedAt === undefined
       ? await viewerFor(ctx, live.admission) : null;
-    const member = viewer?.kind === "customer" && await ctx.db.query("projectMembers").withIndex("by_project", (q) =>
-      q.eq("projectId", project._id).eq("customerId", viewer.customerId)).unique();
+    const member = viewer?.kind === "customer" && await membershipOf(ctx, project._id, viewer.customerId);
     return {
       status: "ready" as const, projectName: project.name, projectKey: project.key, expiresAt: invite.expiresAt,
       viewer: viewer?.kind === "customer" ? { kind: "customer" as const, username: viewer.username, alreadyMember: Boolean(member) }

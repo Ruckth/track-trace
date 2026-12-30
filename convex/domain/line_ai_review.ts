@@ -4,6 +4,7 @@ import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-nu
 import { admittedLineProject, currentAssistantOptIn } from "./line";
 import { lineAiReleaseEnabled, matchesLineAiAuthorization, readLineAiConnection } from "./line_ai_settings";
 import { chatLink, chatMaySee } from "./line_news";
+import { membershipOf } from "./projects";
 
 type DbContext = Pick<QueryCtx, "db">;
 type Enrollment = Pick<Doc<"lineAiReplies">, "botId" | "chatId" | "projectId" | "joinedAt">
@@ -106,8 +107,7 @@ export async function chatTicketFor(ctx: DbContext, chat: Doc<"lineChats">): Pro
   if (!chat.ownerCustomerId) return business;
   const [customer, membership] = await Promise.all([
     ctx.db.get(chat.ownerCustomerId),
-    ctx.db.query("projectMembers").withIndex("by_project",
-      q => q.eq("projectId", chat.projectId).eq("customerId", chat.ownerCustomerId!)).unique(),
+    membershipOf(ctx, chat.projectId, chat.ownerCustomerId),
   ]);
   if (customer?.status !== "active" || !membership || chat.businessId !== undefined && customer.businessId !== chat.businessId) throw new Error("LINE_OWNER_NOT_PROJECT_MEMBER");
   return { ...business, ownerCustomerId: customer._id };

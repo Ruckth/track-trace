@@ -32,12 +32,10 @@ const en = {
   customerQueueSearch: "Search issues",
   feedLatestReply: "{{name}}: {{reply}}",
   customerQueueSearchEmpty: "No matching issues.",
-  loadedTickets: "{{count}} issues",
   loadOlder: "Older issues",
   syncingTickets: "Loading your issues…",
   myTicketsEmpty: "No issues yet.",
   myTicketsEmptyHint: "Tell us what's wrong. Photos help.",
-  ticketSummary: "Issue summary",
 
   viewTicket: "Open issue {{ticket}}",
   detailBack: "Back",
@@ -53,7 +51,6 @@ const en = {
   ticketNumber: "Issue number",
   ticketReference: "Issue number",
   ticketCopied: "Number copied",
-  ticketActivity: "Activity ({{count}})",
   olderTicketEvents: "Show older activity",
 
   ticketDeleted: "Issue deleted",
@@ -109,12 +106,10 @@ const th: Record<keyof typeof en, string> = {
   customerQueueSearch: "ค้นหาเรื่อง",
   feedLatestReply: "{{name}}: {{reply}}",
   customerQueueSearchEmpty: "ไม่พบเรื่องที่ค้นหา",
-  loadedTickets: "{{count}} เรื่อง",
   loadOlder: "เรื่องก่อนหน้านี้",
   syncingTickets: "กำลังโหลดเรื่อง…",
   myTicketsEmpty: "ยังไม่มีเรื่องที่แจ้ง",
   myTicketsEmptyHint: "บอกเราว่าติดอะไร แนบรูปได้ยิ่งดี",
-  ticketSummary: "สรุปเรื่อง",
 
   viewTicket: "เปิดเรื่อง {{ticket}}",
   detailBack: "กลับ",
@@ -130,7 +125,6 @@ const th: Record<keyof typeof en, string> = {
   ticketNumber: "เลขที่แจ้ง",
   ticketReference: "เลขที่แจ้ง",
   ticketCopied: "คัดลอกเลขแล้ว",
-  ticketActivity: "ประวัติ ({{count}})",
   olderTicketEvents: "ดูประวัติก่อนหน้า",
 
   ticketDeleted: "ลบเรื่องแล้ว",

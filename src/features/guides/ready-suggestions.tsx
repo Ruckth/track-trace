@@ -1,16 +1,16 @@
-import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useState } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { Boundary } from "@/components/ui/boundary";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { useSettled } from "@/lib/utils";
 import { withOpen } from "../../../shared/answer-match";
 import { wordingIn } from "../../../shared/line-answers";
 import { useFittingGuides, useGuide, useGuideActions, type Guide } from "./adapters/guides";
 import { GuideAnswer } from "./guide-answer";
 import { useGuideCopy } from "./guide-copy";
+import { GuideRow } from "./guide-row";
 
 /** A pause in typing this long asks what fits. */
 const PAUSE_MS = 700;
@@ -21,11 +21,8 @@ type Props = { projectId: Id<"projects">; text: string; /** Closes the form and 
 function Suggestions({ projectId, text, onHelped }: Props) {
   const copy = useGuideCopy();
   const typed = text.trim();
-  const [settled, setSettled] = useState("");
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(typed), PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [typed]);
+  // Words that were here on opening wait out the pause too.
+  const settled = useSettled(typed, PAUSE_MS, "");
   const enough = typed.length >= SHORTEST;
   const found = useFittingGuides(projectId, enough && settled.length >= SHORTEST ? settled : undefined);
   // What was found stays on screen while the next answer is on its way.
@@ -58,16 +55,12 @@ function Suggestion({ item, open, toggle, helped }: { item: { id: Guide["id"]; t
   const { language } = useI18n();
   const guide = useGuide(open ? item.id : undefined);
   const question = item.th || item.en ? wordingIn(item, language).question : copy.gone;
-  return <li>
-    <button type="button" aria-expanded={open} onClick={toggle} className="flex min-h-control w-full items-center gap-2 py-1.5 text-left text-sm font-medium">
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{question}</span>
-      <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
-    </button>
-    {open && <div className="pb-2">
+  return <GuideRow question={question} open={open} onToggle={toggle}>
+    <div className="pb-2">
       {/* Above the page: the page takes the scroll, and on a phone it would hide what stands under it. */}
       <GuideAnswer id={item.id} action={helped && guide && <Button type="button" size="sm" variant="outline" className="justify-self-start" onClick={helped}>{copy.helped}</Button>} />
-    </div>}
-  </li>;
+    </div>
+  </GuideRow>;
 }
 
 /** Up to two ready answers under a new issue. Send does not wait for them, and help that fails leaves the form as it is. */

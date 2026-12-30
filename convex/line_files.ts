@@ -6,7 +6,7 @@ import { internalJobMutation, internalJobQuery } from "./functions";
 import { pendingFileValidator } from "./schema";
 import { validateFiles } from "../shared/media-policy";
 import { MEDIA_POLICY } from "../shared/ticket-contracts";
-import { copyTarget, doneWith, leaveOut, withdrawn } from "./domain/line_files";
+import { copyTarget, doneWith, withdrawn } from "./domain/line_files";
 import { acceptMedia, attachIntentAssets } from "./domain/media";
 import { fullAddress, grantFor, newMediaKey } from "./domain/media_files";
 import { applyTicketChange } from "./domain/tickets";

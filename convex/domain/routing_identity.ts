@@ -40,6 +40,9 @@ export async function routingStaffById(ctx: RoutingDb, staffId: string) {
   return await routingStaffReader(ctx)(staffId);
 }
 
+/** The most staff that a list of names or the team's numbers hold. */
+export const STAFF_DIRECTORY = 200;
+
 export async function routingStaffDirectory(ctx: RoutingDb, limit: number): Promise<NamedStaff[]> {
   const lineage = await currentEpoch(ctx);
   const rows = await ctx.db.query("staff").withIndex("by_status_role", q => q.eq("status", "active")).take(limit);

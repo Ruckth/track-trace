@@ -1,5 +1,5 @@
-import { Component, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
+import { Boundary } from "@/components/ui/boundary";
 import { useCopy } from "@/lib/i18n";
 import { useTicketClosing } from "./adapters/closing";
 import { closingCopy } from "./closing-copy";
@@ -14,16 +14,9 @@ type Props = {
   last?: string;
 };
 
-/** A backend that is one release behind has no lines to give, and the Ticket stays readable. */
-class Quiet extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  render() { return this.state.failed ? null : this.props.children; }
-}
-
-/** What was wrong, what was changed, and what the customer does now. */
+/** What was wrong, what was changed, and what the customer does now. A backend one release behind has none, and the Ticket stays readable. */
 export function ClosingLines(props: Props) {
-  return <Quiet key={props.ticketId}><Lines {...props} /></Quiet>;
+  return <Boundary key={props.ticketId}><Lines {...props} /></Boundary>;
 }
 
 function Lines({ ticketId, labels, brief, last }: Props) {

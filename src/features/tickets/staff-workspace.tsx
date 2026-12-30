@@ -1,16 +1,14 @@
-import { useConnectionsAvailable, useT3Proof } from "@/features/t3/adapters/connection";
+import { useConnectionsAvailable } from "@/features/t3/adapters/connection";
 import { TicketInbox } from "./ticket-inbox";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Archive, ArrowLeft, Plus } from "lucide-react";
 import { toast } from "sonner";
 import type { Id } from "@convex/_generated/dataModel";
 import type { TicketSummary } from "../../../shared/ticket-contracts";
-import { useRoutingSettings } from "@/features/routing/adapters/convex";
 import { useRoutingCopy } from "@/features/routing/routing-copy";
-import { ShopChip, ShopDialog } from "@/features/shop/shop-entry";
+import { ShopChip } from "@/features/shop/shop-entry";
 import { defaultStaffView, isPhone } from "@/app/workspace-plan";
 import { NoProjects, useCurrentProject } from "@/components/project-controls";
-import { NewProjectDialog } from "@/components/project-dialogs";
 import { preloadStaffBoard, TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
@@ -25,7 +23,6 @@ import { useMediaQuery } from "@/lib/use-media-query";
 import { useStableAction } from "@/lib/use-stable-action";
 import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStaffCopy } from "@/lib/staff-copy";
-import { useStepCopy } from "@/lib/step-copy";
 import { openAndDone, type LaneSort } from "@/lib/kanban-board";
 import type { TicketStatus } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
@@ -44,40 +41,27 @@ import { preloadTicketDetail } from "./ticket-detail-panel";
 import { DraftStrip, preloadComposer, preloadComposerFiles } from "./ticket-composer-lazy";
 import { useComposer } from "./use-composer";
 import { useTicketOperations } from "./use-ticket-operations";
-import { currentNotices } from "./operation-notices";
-import { TicketOperationFailure } from "./operations";
-import { useFreshTicket } from "./adapters/fresh-ticket-status";
 import { focusQuietly, ticketTrigger, watchRow } from "./list-focus";
 import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
-import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { closedTicket, useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
+import { useTicketActions } from "./use-ticket-actions";
+import { StaffToolDialogs } from "./staff-tool-dialogs";
 import { useHasVersions } from "@/features/news/adapters/convex";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
-import { useReadLineChat } from "./adapters/closing";
-import type { Closing } from "../../../shared/ticket-closing";
 import { SavedSearchMenu } from "./saved-search-menu";
 import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
-const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
-const NewsPage = lazy(() => import("@/features/news/news-page").then(module => ({ default: module.NewsPage })));
-const ReadyAnswersDialog = lazy(() => import("@/features/line/ready-answers-dialog").then(module => ({ default: module.ReadyAnswersDialog })));
-const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
-const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
-const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
-const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
 const TodayView = lazyWithPreload(() => import("./today-view").then(module => module.TodayView));
 const TickBar = lazy(() => import("./tick-bar").then(module => ({ default: module.TickBar })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
 const KindFilterField = lazy(() => import("@/features/quotes/staff-list").then(module => ({ default: module.KindFilterField })));
-const Customers = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomersDialog })));
 const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
 const CustomerInList = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerInList })));
-const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
 type TicketId = Id<"tickets">;
 const emptyTickets: TicketSummary[] = [];
@@ -140,80 +124,20 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     ? (language === "th" ? "ทำฉบับร่างต่อ" : "Continue draft")
     : t(composer.hasDraft ? "resumeTicket" : "newTicket");
   const operations = useTicketOperations();
-  const readTicket = useFreshTicket();
   // Media, retention health and Project creation stay closed in a named pilot.
   const capabilities = useTicketCapabilities();
   const legacyToolsEnabled = capabilities?.mediaEnabled === true;
   const lineEnabled = capabilities?.lineEnabled === true;
-  const requestT3Proof = useT3Proof();
   const t3Available = useConnectionsAvailable();
   const [tool, setTool] = useState<ProjectTool | null>(null);
   // The customer whose page opens instead of their list.
   const [shownCustomer, setShownCustomer] = useState<string>();
   const showCustomer = (id?: string) => { setShownCustomer(id); setTool("members"); };
   const desktop = useMediaQuery("(min-width: 1024px)");
-  const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
-  const inFlight = useRef(new Set<string>());
   const moves = useTicketStatusMoves(project?._id, operations.status);
-  const stepCopy = useStepCopy();
   const { ask, prompt: resolvePrompt } = useConfirm();
   const closeSheet = useCloseSheet();
-  const readLineChat = useReadLineChat();
   const hasVersions = useHasVersions(project?._id);
-  /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
-  async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
-    const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
-    if (version === undefined) return shown;
-    // Without this look the question that just went would be missing from what the change ends.
-    const fresh = await readTicket(shown.projectId, shown._id);
-    if (!fresh) throw new Error("TICKET_UNAVAILABLE");
-    return { ...shown, ...fresh, version };
-  }
-  /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus,
-    /** What the customer reads, where it was typed already, so no sheet asks for it. */
-    words?: Closing) {
-    const { needs } = shown;
-    if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
-      const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
-      void import("@/features/quotes/staff-list").then(module => module.startBlocked(reference, needs, language,
-        nav.ticket === shown._id ? {} : { open: () => onSelect(shown._id) }));
-      return null;
-    }
-    let item: typeof shown;
-    const live = currentNotices();
-    // The reply may ask something, and a resolved Ticket takes none.
-    try { item = await afterHeldReply(shown, status === "done"); }
-    catch (error) {
-      // The reply's form, or a toast without it, says already why it did not go.
-      if (live() && !heldReplies.didNotGo(shown._id)) toast.error(`${formatTicketNumber(shown.ticketNumber, shown.projectKey)} · ${localizeError(error, t)}`);
-      return null;
-    }
-    if (item !== shown && item.status === status) return null;
-    const left = item.steps ? item.steps.total - item.steps.done : 0;
-    const unanswered = item.openAsks?.reduce((total, asked) => total + asked.questionCount, 0) ?? 0;
-    const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-    // Somebody outside sees it: a customer in the app, or a LINE group. Only a Ticket that came from a chat
-    // has to be asked about, so no other resolve waits. When the question fails, ask the person.
-    const seenOutside = status === "done" && !words && (item.hasCustomerOwner === true
-      || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
-    let closing: Closing | undefined, fixedIn: string | undefined;
-    // Another Project is open by now, and these questions are not about it.
-    // With nobody outside, a Project that names versions still asks which one.
-    // With the words there already, the sheet asks for the version alone.
-    const versionOnly = status === "done" && !seenOutside && hasVersions;
-    if (seenOutside || versionOnly) {
-      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true, versionOnly }) : null;
-      if (!answer || !live()) return null;
-      ({ closing, fixedIn } = answer);
-    } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
-      title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
-      description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
-      confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    const version = await moves.moveItem(item, status, live, closing ?? words, fixedIn);
-    if (version !== null && status === "done") closeSheet.resolved(item._id);
-    return version;
-  }
   /** A change made in the list keeps the keyboard's place there when it takes the row away. */
   const watched = useRef<ReturnType<typeof watchRow> | null>(null);
   useEffect(() => { if (watched.current?.()) watched.current = null; });
@@ -223,13 +147,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // The list can follow the confirmed write a moment later.
     finally { setTimeout(() => { if (watched.current === watch) watched.current = null; }, 1000); }
   }
-  const busy = useMemo(() => new Set([...moves.busy, ...restoring]), [moves.busy, restoring]);
   // The signed-in staff viewer and active Project list already gate routing navigation.
   // The routing panel and assignment editor subscribe to the full settings when used.
   // The notice that a reminder in the inbox opened the LINE page for.
   const [lateNotice, setLateNotice] = useState<string>();
-  const routing = useRoutingSettings(tool === "routing" ? project?._id : undefined);
-  const mayCloseRouting = useRef<() => Promise<boolean>>(null);
   // The T3 tool is a route, so the signed kit's settingsUrl opens it directly.
   const openTool = (next: ProjectTool) => {
     if (next === "t3") onT3Settings?.(true);
@@ -373,6 +294,8 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     snapshot.current = currentOrder.current;
     nav.changeTicket(id);
   };
+  const { busy, moveItem, restoreItem, archiveItem, afterHeldReply } = useTicketActions({ moves, operations, heldReplies, closeSheet, ask,
+    lineEnabled, hasVersions, rows: data.items, selected, openedTicket: nav.ticket, openTicket: onSelect });
   const lastSelection = useRef(ticket);
   useEffect(() => {
     const wasOpen = lastSelection.current;
@@ -400,39 +323,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return () => cancelAnimationFrame(frame);
   }, [ticket, project?.key, listView]);
 
-  /** Resolves true only once the restore is confirmed, so callers keep the Ticket open otherwise. */
-  async function restoreItem(id: TicketId): Promise<boolean> {
-    const item = data.items.find(row => row._id === id) ?? (selected?._id === id ? selected : null);
-    if (!item || busy.has(id) || inFlight.current.has(id)) return false;
-    inFlight.current.add(id);
-    setRestoring(new Set(inFlight.current));
-    // The fallback below toasts directly, so it needs the same check as the operation's own notice.
-    const live = currentNotices();
-    try { await operations.restore(item); return true; }
-    catch (error) {
-      // A conflict or rejection is reported; the row's live subscription carries the latest version.
-      if (!(error instanceof TicketOperationFailure) || error.disposition !== "unknown") throw error;
-      // Absence from the archive cannot tell restore, purge claim and lost access apart, so read the Ticket by ID.
-      const reference = formatTicketNumber(item.ticketNumber, item.projectKey);
-      const current = await readTicket(item.projectId, item._id).catch(() => undefined);
-      const quiet = !live();
-      if (current?.lifecycle === "active") { if (!quiet) toast.success(staffCopy.restoreConfirmed(reference)); return true; }
-      if (quiet) return false;
-      if (current?.lifecycle === "archived") toast.info(staffCopy.restoreStillArchived(reference));
-      else toast.error(staffCopy.restoreUnresolved(reference));
-      return false;
-    }
-    finally { inFlight.current.delete(id); setRestoring(new Set(inFlight.current)); }
-  }
   // The rows of a long list keep these, so typing a search or opening a Ticket does not draw every row again.
   const selectFromList = useStableAction(onSelect);
   const moveFromList = useStableAction((item: TicketSummary, status: TicketStatus) => fromList(item._id, () => moveItem(item, status)));
   const restoreFromList = useStableAction((id: TicketId) => { void fromList(id, () => restoreItem(id)).catch(error => toast.error(localizeError(error, t))); });
-  async function archiveItem(id: TicketId) {
-    if (!selected || selected._id !== id) return;
-    const live = currentNotices();
-    await operations.archive(await afterHeldReply(selected, true), false, live);
-  }
   // A form can close and open again while it sends, and the Project can change meanwhile, so the end asks where the person is now.
   // The form tells its own Project, which the draft no longer has by then.
   const afterSubmit = useRef<(id?: TicketId, draftProject?: typeof composer.project) => void>(() => {});
@@ -584,37 +478,10 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       onOpenChange={composer.setOpen} title={t("newTicket")} description={composer.project ? `${composer.project.name} (${composer.project.key})` : undefined}>
       {composer.owner && <SubmitTicket key={composer.project?._id} draftOwner={composer.owner} active={composer.open} onSubmissionComplete={id => afterSubmit.current(id, composer.project)} onDiscard={composer.discard} />}
     </Dialog>
-    {t3Settings && <Dialog open onOpenChange={() => onT3Settings?.(false)} title={t("connectT3")}>
-      <Suspense fallback={toolLoading}><ConnectT3Code key={viewer.staffId} requestProof={requestT3Proof} /></Suspense>
-    </Dialog>}
-    <ShopDialog key={viewer.staffId} open={shop} staffId={viewer.staffId} onClose={() => onShop?.(false)}
-      onCreateTicket={canCompose ? () => { onShop?.(false); composer.show(); } : undefined} />
-    {legacyToolsEnabled && <Dialog open={nav.health} onOpenChange={nav.setHealth} title={t("healthTitle")} description={t("healthDescription")}>
-      {nav.health && <Suspense fallback={toolLoading}><StaffHealth /></Suspense>}
-    </Dialog>}
-    {lineEnabled && lineSettings && project && <Dialog open onOpenChange={() => onLineSettings?.(false)} title="LINE" mobileFullScreen>
-      <Suspense fallback={toolLoading}>
-        <LineSettings key={project._id} project={project} selected={lineSettings.bot} notice={lateNotice} owner={viewer.role === "owner"}
-          onSelect={bot => onLineSettings?.(true, bot)} />
-      </Suspense>
-    </Dialog>}
-    {tool === "routing" && project && routing !== null && <Dialog open onOpenChange={async () => { if (await (mayCloseRouting.current?.() ?? true)) setTool(null); }} title={routingCopy.routing} mobileFullScreen>
-      {routing === undefined ? toolLoading : <Suspense fallback={toolLoading}>
-        <RoutingWorkspace key={project._id} projectId={project._id} settings={routing} mayClose={mayCloseRouting} openTicket={id => {
-          setTool(null);
-          onSelect(id);
-        }} />
-      </Suspense>}
-    </Dialog>}
-    {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
-    {tool === "answers" && project && <Suspense><ReadyAnswersDialog project={project} close={() => setTool(null)} /></Suspense>}
-    {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
-    {tool === "news" && project && <Suspense><NewsPage project={project} close={() => setTool(null)} /></Suspense>}
-    {tool === "members" && project && <Suspense><Customers project={project} owner={owner} first={shownCustomer} close={() => setTool(null)}
-      showTickets={id => { setTool(null); chooseCustomer(id); }} openTicket={id => { setTool(null); onSelect(id); }} /></Suspense>}
-    {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
-      <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>
-    </Dialog>}
+    <StaffToolDialogs viewer={viewer} project={project} tool={tool} closeTool={() => setTool(null)} legacyToolsEnabled={legacyToolsEnabled} lineEnabled={lineEnabled}
+      t3Settings={t3Settings} onT3Settings={onT3Settings} lineSettings={lineSettings} onLineSettings={onLineSettings} lineNotice={lateNotice}
+      health={nav.health} onHealth={nav.setHealth} shop={shop} onShop={onShop} onCreateTicket={canCompose ? () => { onShop?.(false); composer.show(); } : undefined}
+      firstCustomer={shownCustomer} showCustomerTickets={chooseCustomer} openTicket={onSelect} onProjectCreated={chooseProject} />
     {!inlineDetail && detail}
     {composer.prompt}
     {resolvePrompt}
