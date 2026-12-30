@@ -12,21 +12,38 @@ import { emptyTable, languageFile } from "../scripts/text-files";
 // Node's gzip differs between machines: CI (x64) gets up to 270 B more than a Mac for the same code, so a pass here with less room than that can fail there.
 // Holds the answers a customer saw last (src/lib/last-seen.ts), so coming back does not wait for the server.
 // Icons of the camera count here (+0.3 KB), because this build puts every icon in one file. Vite loads them with the camera.
-const FIRST_SCRIPT_BYTES = 113_400;
+// Staff open on Today, so the first script asks for it and for the server's sorted lists (+0.5 KB, and 0.3 KB of room).
+// Staff open on Today, so it asks for that day’s groups before the workspace arrives (+0.45 KB, and 0.3 KB of room).
+const FIRST_SCRIPT_BYTES = 114_050;
 // Signing out removes unsent answers and replies (src/lib/kept-words.ts), so that much loads with sign-in.
-const SIGN_IN_BYTES = 243_450;
+// A member of staff who switches account on a customer invitation also ends notifications in this browser (+0.1 KB, and 0.3 KB of room).
+// The Thai of the whole app is one file that loads with sign-in, so Today and ticking several add here (+0.45 KB, and 0.3 KB of room).
+const SIGN_IN_BYTES = 244_300;
 // Its rows ask for what they open before the tap (adapters/open-early.ts) and fold fixed issues with Disclosure.
 // It also chooses between the list and a monthly report, which loads on its own.
 // Messages that were on their way before a reload go on from here, and signing out asks about unsent words (+0.3 KB).
 // The form for something new loads after the list, for customers and staff.
 // A row in "Your turn" says what the team asked, or that an update is needed (+0.2 KB).
-const CUSTOMER_WORKSPACE_BYTES = 74_600;
-const STAFF_WORKSPACE_BYTES = 106_250;
+// Back returns to the rows that were on the screen (+0.1 KB), and Guides stand in its menu (+0.1 KB).
+// The line for news at the top of the list, which loads with the news itself (+40 B, and room for CI).
+// Small customer changes of several branches added up (+0.1 KB, and 0.3 KB of room).
+// A row says whose answer a price waits for, in the reader's own language (+0.1 KB, and 0.3 KB of room).
+const CUSTOMER_WORKSPACE_BYTES = 75_550;
+// Signing out ends notifications in this browser, and a loaded workspace says who is at it (+0.25 KB, and 0.3 KB of room).
+// News and versions in the Project menu, and the version picked with a close (+0.3 KB; Ready answers beside it needed none).
+// The views now start with Today, the server sorts and filters the lists, and the customer fixes came in (+0.3 KB, and room for CI).
+// Problems and Requests in the staff list: the filter by kind and why work cannot start yet, on top of Today (+0.4 KB, and 0.3 KB of room).
+// And the small mark of a shared problem on each row, with the cached read behind it (+0.45 KB, and 0.3 KB of room).
+const STAFF_WORKSPACE_BYTES = 108_850;
 // What a customer's first issue adds to the list: the chat and everything around it.
 // The two sides, days, folding, links, progress lines and sliding are part of the first thing it shows (+2.7 KB).
 // The photo button fetches the code for photos when it is pressed (+0.2 KB).
 // A name from LINE has a row of its own above the message, which says Team for our own people (+0.3 KB).
-const OPEN_ISSUE_BYTES = 59_650;
+// Words of a colleague or of somebody who left read "somebody else", never "you" (+0.1 KB).
+// A price question with its yes and no, an answer that says who decides, and the word for a closed issue
+// (+0.2 KB on GitHub, which measures 59.8 KB).
+// The question line also shows whose answer it waits for (+0.1 KB, and 0.3 KB of room: GitHub measures 60.2 KB).
+const OPEN_ISSUE_BYTES = 60_500;
 
 const root = path.resolve(import.meta.dirname, "..");
 const files = new Map<string, Uint8Array>();

@@ -183,6 +183,8 @@ const errorKeys: Record<string, TranslationKey> = {
   URGENCY_UNDO_UNAVAILABLE: "undoUnavailable",
   INVALID_URGENCY_SCORE: "invalidUrgencyScore",
   PLANNED_UNDO_UNAVAILABLE: "undoUnavailable",
+  CUSTOMER_UNDO_UNAVAILABLE: "undoUnavailable",
+  CUSTOMER_UNDO_UNAVAILABLE_SAID: "undoUnavailable",
   INVALID_PLANNED_DAY: "invalidPlannedDay",
   PLANNED_TICKET_CLOSED: "plannedTicketClosed",
   STAFF_ONLY: "staffOnlyAction",
@@ -215,6 +217,7 @@ const errorKeys: Record<string, TranslationKey> = {
   INVITE_USED: "inviteUsed",
   INVITE_EXPIRED: "inviteExpired",
   INVITE_REVOKED: "inviteRevoked",
+  INVITE_OTHER_CUSTOMER: "inviteOther",
   SIGN_OUT_REQUIRED: "signOutRequired",
   IDENTITY_SENDER_UNAVAILABLE: "identitySenderUnavailable",
   WRONG_GOOGLE_ACCOUNT: "wrongGoogleAccount",
@@ -269,6 +272,7 @@ const errorKeys: Record<string, TranslationKey> = {
   ASK_REMINDED: "askReminded",
   ASK_WITHDRAWN: "askWithdrawn",
   ASK_LOCKED: "askLocked",
+  PRICE_OWN_PERSON: "askPrice",
 };
 
 export function errorMessageKey(error: unknown): TranslationKey {

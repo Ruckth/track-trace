@@ -108,7 +108,7 @@ export const finish = internalJobMutation({
         else await ctx.db.patch(chat._id, {
           ...fields, ...(newJoin ? {
             state, joinedAt: timestamp, leftAt: undefined, approvedAt: undefined, approvedBy: undefined,
-            ownerCustomerId: undefined, displayNameOverride: undefined, notify: "own" as const, allowCreate: true,
+            businessId: undefined, ownerCustomerId: undefined, displayNameOverride: undefined, notify: "own" as const, allowCreate: true,
             lastMembershipAt: undefined, assistantEnabled: false, assistantEnabledAt: undefined, assistantOptIn: undefined,
             assistantRevision: (chat.assistantRevision ?? 0) + 1,
           } : {}),

@@ -4,9 +4,10 @@
  * moves the Ticket version, so it cannot make an open Ticket edit stale.
  */
 import { v } from "convex/values";
+import { startNeeds } from "../../shared/request";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { actorFields, type Actor } from "../authz";
+import { actorFields, type LiveActor } from "../authz";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { stepKind, stepLink, stepState } from "../steps_schema";
 import { validateStepCode } from "../../shared/step-code";
@@ -25,7 +26,7 @@ type Plan = Doc<"ticketStepPlans">;
 type Part = Doc<"ticketParts">;
 type Step = Part["steps"][number];
 type Event = Omit<Doc<"ticketStepEvents">, "_id" | "_creationTime" | "ticketId" | "actorStaffId" | "createdAt">;
-type AnyActor = Actor<Id<"customers">, Id<"staff">>;
+type AnyActor = LiveActor;
 
 const HISTORY = 20;
 
@@ -333,7 +334,8 @@ export const approve = mutationOperation({
     const author = actorFields(ctx.actor) as { actorRole: "staff"; actorStaffId?: Id<"staff"> };
     await ctx.db.patch(plan._id, { approvedAt: now, approvedByStaffId: author.actorStaffId, revision: plan.revision + 1, updatedAt: now });
     await record(ctx, ticket._id, ctx.actor, { action: "approved", agent: false, changes: [] });
-    if (ticket.status === "new" || ticket.status === "acknowledged") {
+    // A Request that is not agreed keeps its status: the plan is approved, the work has not started.
+    if ((ticket.status === "new" || ticket.status === "acknowledged") && !startNeeds(ticket)) {
       await applyTicketChange(ctx, { doc: ticket, expectedVersion: ticket.version, changes: { status: "in_progress" },
         action: "status_changed", author: { sessionId: ctx.session._id, ...author }, now });
     }

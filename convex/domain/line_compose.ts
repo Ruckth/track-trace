@@ -1,8 +1,9 @@
 /** Turns waiting news into the messages one LINE request carries. */
+import { declinedClose } from "../../shared/request";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
-import { LINE_MESSAGES, LINE_TEXT, askMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
+import { LINE_MESSAGES, LINE_TEXT, askMessage, askedMessage, fixedMessage, heading, lineStatus, lineTexts, pageMessage, plannedNews, priceMessage, textMessage, type LineLocale, type LineMessage, type LineTexts } from "../../shared/line-messages";
 import { priceAccepted } from "../../shared/page-questions";
 import { bangkokDay, dayName, shortDay } from "../../shared/planned-day";
 import { partRequestId } from "../../shared/reply-text";
@@ -10,6 +11,7 @@ import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { outsideLine } from "../../shared/ticket-pages";
 import { agreementsOf } from "./agreements";
 import { askQuestions } from "./ask_hooks";
+import { namesAmount, onPricedPage } from "./ask_price";
 import { pageImages, photoImages } from "./chat_pictures";
 import { currentClosing } from "./closings";
 import { admittedLineProject } from "./line";
@@ -17,6 +19,7 @@ import { currentLineLifecycle } from "./line_ai_review";
 import { chatLink, chatMaySee, lineTalkEnabled, STATUS_WAIT_MS } from "./line_news";
 import { pageFrames } from "./page_files";
 import { pageLink } from "./pages";
+import { fixedIn } from "./versions";
 
 type Reader = Pick<QueryCtx, "db">;
 type Ticket = Doc<"tickets">;
@@ -41,15 +44,17 @@ export function customerLink(ticket: Ticket, extra: { ask?: string; page?: strin
   return app && outsideLine(`${app}/customer?${new URLSearchParams({ project: ticket.projectKey, ticket: ticket._id, ...extra })}`);
 }
 
-/** It belongs to a page with a price, which only the Ticket's customer may see. */
-export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.pageId && (await ctx.db.get(ask.pageId))?.priced === true;
+/** It is about money, so none of its words are for a chat, and it is not answered there: nobody can tell who taps. */
+export const asksAboutPrice = async (ctx: Reader, ask: Doc<"customerAsks">) => !!ask.price || await onPricedPage(ctx, ask) || namesAmount(ask.title, await askQuestions(ctx, ask._id));
 
 /** All a chat hears about a page with a price: that there is one, and where its owner sees it. */
 const priceNews = (ticket: Ticket, texts: LineTexts, extra: { ask?: string; page?: string }) => priceMessage(texts, issueOf(ticket), customerLink(ticket, extra));
 
 export async function askNews(ctx: Reader, ticket: Ticket, ask: Doc<"customerAsks">, texts: LineTexts) {
-  if (await asksAboutPrice(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
-  return askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions: await askQuestions(ctx, ask._id) }, customerLink(ticket, { ask: ask._id }));
+  if (ask.price || await onPricedPage(ctx, ask)) return priceNews(ticket, texts, { ask: ask._id });
+  const questions = await askQuestions(ctx, ask._id), link = customerLink(ticket, { ask: ask._id });
+  return namesAmount(ask.title, questions) ? askedMessage(texts, issueOf(ticket), link)
+    : askMessage(texts, issueOf(ticket), { id: ask._id, sentAt: ask.sentAt!, title: ask.title, questions }, link);
 }
 
 /** What a shared page looks like in the chat. Its owner signs in, unless anyone with the link may open it. */
@@ -100,11 +105,11 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
     if (link.told === status) return undefined;
     if (status === "working") return { line: texts.working };
     // What the team waits for is a question or a message of its own.
-    if (status !== "done") return undefined;
+    if (status !== "done" || declinedClose(ticket)) return undefined;
     const fixed = ticket.customerCheck === "asked" ? await statusEvent(ctx, ticket._id) : undefined;
-    const closing = await currentClosing(ctx, ticket);
-    if (!fixed && !closing) return { line: texts.done };
-    return { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined, await photoImages(ctx, ticket._id, closing?.pictures ?? [])) };
+    const closing = await currentClosing(ctx, ticket), version = await fixedIn(ctx, ticket);
+    if (!fixed && !closing) return { line: version ? `${texts.done}\n${texts.fixedIn(version)}` : texts.done };
+    return { message: fixedMessage(texts, issueOf(ticket), fixed?._id, closing ?? undefined, await photoImages(ctx, ticket._id, closing?.pictures ?? []), version) };
   }
   if (row.kind === "reply") {
     const message = await ctx.db.get(row.messageId!);
@@ -134,7 +139,7 @@ async function pieceOf(ctx: Reader, row: Doc<"lineNews">, ticket: Ticket, link: 
   }
   const ask = await ctx.db.get(row.askId!);
   if (row.kind === "accepted") {
-    if (ask?.state !== "answered" || !await asksAboutPrice(ctx, ask)) return undefined;
+    if (ask?.state !== "answered" || !await onPricedPage(ctx, ask)) return undefined;
     const given = await ctx.db.query("questionAnswers").withIndex("by_ask", q => q.eq("askId", ask._id)).unique();
     return given && priceAccepted(given.answers) ? { line: texts.priceAccepted } : undefined;
   }

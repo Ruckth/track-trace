@@ -2,11 +2,16 @@ import { useCopy } from "@/lib/i18n";
 
 /** The reminders in the Ticket inbox. Staff only. */
 const en = {
+  mention: "Named you in a team note",
+  mentionSetting: "Receive alerts when somebody names you in a team note",
   dueTomorrow: (day: string) => `Due ${day} · finish it or move the day`,
   dueToday: "Due today · finish it or move the day",
   quiet: "Quiet for 3 workdays · send them an update",
   askedWhen: "Asked “when?” in LINE · set a day",
   cannotWork: "Can’t work, they say in LINE",
+  priceOk: "A price waits for your OK",
+  priceChange: "An Owner wants another price",
+  untaken: "Nobody has taken this",
   newsLate: (time: string) => `Next news was promised for ${time} · Write to groups`,
   lineTitle: "LINE suggestions",
   lineWaiting: "Waiting for review · open LINE",
@@ -21,11 +26,16 @@ const en = {
 };
 
 const th: typeof en = {
+  mention: "แท็กคุณในโน้ตทีม",
+  mentionSetting: "รับการแจ้งเตือนเมื่อมีคนแท็กคุณในโน้ตทีม",
   dueTomorrow: day => `ครบกำหนด ${day} · ทำให้เสร็จหรือเลื่อนวัน`,
   dueToday: "ครบกำหนดวันนี้ · ทำให้เสร็จหรือเลื่อนวัน",
   quiet: "เงียบมา 3 วันทำการ · ส่งข่าวให้ลูกค้า",
   askedWhen: "มีคนถามใน LINE ว่าเสร็จเมื่อไร · กำหนดวัน",
   cannotWork: "แจ้งใน LINE ว่าทำงานต่อไม่ได้",
+  priceOk: "มีราคารอให้คุณตกลง",
+  priceChange: "เจ้าของต้องการให้แก้ราคา",
+  untaken: "ยังไม่มีใครรับ",
   newsLate: time => `สัญญาจะแจ้งอีกครั้ง ${time} น. · เขียนถึงกลุ่ม`,
   lineTitle: "Ticket ที่แนะนำจาก LINE",
   lineWaiting: "รอตรวจ · เปิดหน้า LINE",

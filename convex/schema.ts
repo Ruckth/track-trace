@@ -5,7 +5,9 @@ import { lineCaptureMediaTables } from "./line_capture_media_schema";
 import { lineCaptureTables } from "./line_capture_schema";
 import { lineNewsTables } from "./line_news_schema";
 import { lineNoticeTables } from "./line_notice_schema";
+import { versionTables } from "./version_schema";
 import { closingTables } from "./closing_schema";
+import { sameTables } from "./same_schema";
 import { chatPictureTables } from "./chat_picture_schema";
 import { lineStoryTables } from "./line_story_schema";
 import { lineNewIssueTables } from "./line_new_issue_schema";
@@ -14,12 +16,16 @@ import { customerReportTables } from "./customer_report_schema";
 import { lineReadyTables } from "./line_ready_schema";
 
 import { defineSchema, defineTable } from "convex/server";
+import { noteTables } from "./note_schema";
+import { pushTables } from "./push_schema";
 import { v } from "convex/values";
 import { T3_DOCTOR_AUDIENCE, T3_TICKET_AUDIENCE } from "../shared/t3-doctor";
 import { assignment, classification, routingTables } from "./routing_schema";
 import { shopTables } from "./shop_schema";
+import { businessTables, toldVia } from "./business_schema";
 import { askTables, customerCheckValidator, latestReplyValidator, openAskValidator } from "./ask_schema";
 import { stepTables } from "./steps_schema";
+import { quoteValidator, ticketKind } from "./quote_schema";
 
 export const tagColor = v.union(v.literal("slate"), v.literal("red"), v.literal("orange"), v.literal("green"), v.literal("blue"), v.literal("violet"));
 
@@ -115,13 +121,23 @@ const ticketEventAction = v.union(
   v.literal("restored"),
   v.literal("annotation_changed"),
   v.literal("purge_claimed"),
+  // Problem or Request, and a Request's price steps. Only staff read these.
+  v.literal("kind_changed"),
+  v.literal("kind_undone"),
+  v.literal("quote_changed"),
+  v.literal("quote_undone"),
   // The answer in a LINE chat to "Can you still work?". It changes nothing by itself.
   v.literal("can_work"),
   v.literal("cannot_work"),
+  // Which customer it is for. Only staff change it, and only staff read these two.
+  v.literal("customer_changed"),
+  v.literal("customer_undone"),
 );
 
 const replyEvent = v.union(v.literal("reply"), v.literal("answers"), v.literal("fixed"), v.literal("not_fixed"));
-export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"), v.literal("line_question"));
+export const nudgeKind = v.union(v.literal("due_tomorrow"), v.literal("due_today"), v.literal("quiet"), v.literal("asked_when"), v.literal("news_late"), v.literal("line_waiting"), v.literal("cannot_work"), v.literal("reports_ready"), v.literal("line_question"),
+  v.literal("untaken"), v.literal("untaken_owner"),
+  v.literal("price_ok"), v.literal("price_change"));
 
 const ticketStateValidator = v.object({
   title: v.string(),
@@ -136,6 +152,12 @@ const ticketStateValidator = v.object({
   lifecycle: ticketLifecycle,
   archivedAt: v.optional(v.number()),
   tagIds: v.optional(v.array(v.id("ticketTags"))),
+  // Kept only where the customer changed, for staff.
+  businessId: v.optional(v.id("businesses")),
+  ownerCustomerId: v.optional(v.id("customers")),
+  // Kept only where the kind or the price steps changed, for staff.
+  kind: v.optional(ticketKind),
+  quote: v.optional(quoteValidator),
   // Set on `before` only, so undoing a reopen puts the customer's check back.
   customerCheck: v.optional(customerCheckValidator),
 });
@@ -179,7 +201,9 @@ export default defineSchema({
   ...lineCaptureMediaTables,
   ...lineNewsTables,
   ...lineNoticeTables,
+  ...versionTables,
   ...closingTables,
+  ...sameTables,
   ...chatPictureTables,
   ...lineStoryTables,
   ...lineNewIssueTables,
@@ -187,6 +211,9 @@ export default defineSchema({
   ...customerReportTables,
   ...lineReadyTables,
   ...askTables,
+  ...businessTables,
+  ...pushTables,
+  ...noteTables,
 
   projectIntakeStaff: defineTable({
     projectId: v.id("projects"), staffId: v.string(),
@@ -196,6 +223,7 @@ export default defineSchema({
     projectId: v.id("projects"), staffId: v.string(), intake: v.boolean(), assignment: v.boolean(),
     intakeGeneration: v.optional(v.number()), assignmentGeneration: v.optional(v.number()),
     reply: v.optional(v.boolean()), replyGeneration: v.optional(v.number()),
+    mention: v.optional(v.boolean()), mentionGeneration: v.optional(v.number()),
     nudge: v.optional(v.boolean()), nudgeGeneration: v.optional(v.number()),
   }).index("by_project_staff", ["projectId", "staffId"]),
   staffInbox: defineTable({
@@ -205,7 +233,9 @@ export default defineSchema({
     ticketId: v.optional(v.id("tickets")), noticeId: v.optional(v.id("lineNotices")), reportMonth: v.optional(v.number()),
     // A customer's question in LINE that waits for an answer.
     questionId: v.optional(v.id("lineQuestions")),
-    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge")),
+    category: v.union(v.literal("intake"), v.literal("assignment"), v.literal("reply"), v.literal("nudge"), v.literal("mention")),
+    // Set on `mention` items only: the team note that names this person.
+    noteId: v.optional(v.id("ticketNotes")),
     // Set on `reply` items only.
     event: v.optional(replyEvent),
     // Set on `nudge` items only, with the planned day it is about.
@@ -222,7 +252,9 @@ export default defineSchema({
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.number(),
   }).index("by_recipient", ["projectId", "staffId"]).index("by_ticket", ["ticketId"])
     .index("by_recipient_read", ["projectId", "staffId", "readAt"]).index("by_notice", ["noticeId"])
-    .index("by_report", ["projectId", "reportMonth"]).index("by_question", ["questionId"]),
+    .index("by_report", ["projectId", "reportMonth"]).index("by_question", ["questionId"])
+    // For the morning push of what came in the night.
+    .index("by_staff_read", ["staffId", "readAt"]),
   customerInbox: defineTable({
     customerId: v.id("customers"), memberId: v.id("projectMembers"),
     projectId: v.id("projects"), ticketId: v.id("tickets"),
@@ -235,7 +267,8 @@ export default defineSchema({
     newFrom: v.optional(v.number()),
     pilotEpoch: v.optional(v.string()), preferenceGeneration: v.optional(v.number()),
   }).index("by_member", ["memberId"]).index("by_ticket", ["ticketId"])
-    .index("by_member_read", ["memberId", "readAt"]),
+    .index("by_member_read", ["memberId", "readAt"])
+    .index("by_member_ticket", ["memberId", "ticketId", "readAt"]),
   // Personal staff keys. The audience decides what a key opens.
   t3DoctorKeys: defineTable(v.union(
     v.object({ ...staffKeyFields, audience: v.literal(T3_DOCTOR_AUDIENCE), hostId: v.string(), releaseId: v.string(), combinationId: v.string() }),
@@ -271,19 +304,38 @@ export default defineSchema({
   })
     .index("by_project", ["projectId", "customerId"])
     .index("by_customer", ["customerId"]),
+  // Open Tickets of each person, for the Team view of Today (domain/staff_load.ts). No `staffId`: nobody's.
+  staffLoad: defineTable({
+    projectId: v.id("projects"), staffId: v.optional(v.string()), open: v.number(), oldest: v.optional(v.number()),
+  }).index("by_project_staff", ["projectId", "staffId"]),
   tickets: defineTable({
     projectId: v.id("projects"),
     projectKey: v.string(),
     title: v.string(),
     description: v.string(),
+    // For search: the title, description and last closing as cleaned words, and the pieces indexed from them.
     searchText: v.string(),
+    searchPieces: v.optional(v.string()),
     status: ticketStatus,
     customerQueueGroup,
+    // Absent: nobody chose, and it behaves like a problem.
+    kind: v.optional(ticketKind),
+    quote: v.optional(quoteValidator),
+    // Set while a written price waits for an Owner: when it was written.
+    okWaits: v.optional(v.number()),
     urgencyScore: v.optional(v.number()),
+    // The place in the staff queue (shared/ticket-queue.ts). Absent only until the backfill reached the row.
+    queueKey: v.optional(v.number()),
+    // What Today reads by (`todayKeys` in shared/ticket-queue.ts). Rows from before get both from `ticket_queue:backfill`.
+    todayLane: v.optional(v.union(v.literal("wrote"), v.literal("wroteFree"), v.literal("taken"), v.literal("free"),
+      v.literal("priceWrote"), v.literal("priceWroteFree"), v.literal("price"), v.literal("priceFree"))),
+    quietSince: v.optional(v.number()),
     // The day it will be ready: the start of one day in Bangkok (shared/planned-day.ts).
     plannedFor: v.optional(v.number()),
     // Reminders about that day already sent, so none is sent twice. Each holds the day it was sent for.
-    nudged: v.optional(v.object({ before: v.optional(v.number()), on: v.optional(v.number()), asked: v.optional(v.number()) })),
+    nudged: v.optional(v.object({ before: v.optional(v.number()), on: v.optional(v.number()), asked: v.optional(v.number()),
+      // When the team, and then the Owners, heard that nobody had taken it.
+      untaken: v.optional(v.number()), untakenOwners: v.optional(v.number()) })),
     assignment: v.optional(assignment),
     assigneeStaffId: v.optional(v.string()),
     // The assignment event that began the current assignee's interval.
@@ -313,14 +365,29 @@ export default defineSchema({
     agreed: v.optional(v.boolean()),
     // The customer's latest messages, answers and verdicts, also when nobody was alerted, for an assignment that is undone.
     customerNews: v.optional(v.array(v.object({ event: replyEvent, at: v.number() }))),
+    // The customer it belongs to: the people of that business read it (docs/identity.md).
+    // Absent: none, or not brought over yet, and then only its own person does.
+    businessId: v.optional(v.id("businesses")),
+    // Its own person: who it came from or is for. A Ticket can have a business and no person.
     ownerCustomerId: v.optional(v.id("customers")),
+    // People who wrote on it, so they hear what comes next. Absent: at most its own person did.
+    writers: v.optional(v.array(v.id("customers"))),
+    // Who sent it, once its own person is or was somebody else. Its first words are theirs.
+    senderId: v.optional(v.id("customers")),
     origin: actorRole,
     createdVia: v.optional(ticketCreatedVia),
+    // How they told us, when a colleague wrote it down for them.
+    toldVia: v.optional(toldVia),
+    // When it was last resolved. A Ticket opened again keeps it, so it counts only while the status is done.
+    doneAt: v.optional(v.number()),
+    // The problem it shares with other Tickets of its Project. Staff only.
+    sharedId: v.optional(v.id("sharedProblems")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_lifecycle_archive", ["lifecycle", "purgeBlocked", "archivedAt"])
     .index("by_planned", ["lifecycle", "plannedFor"])
+    .index("by_untaken", ["lifecycle", "status", "assigneeStaffId", "createdAt"])
     .index("by_project_assignee_lane", ["projectId", "lifecycle", "assigneeStaffId", "status", "ticketNumber"])
     .index("by_project_assignee", ["projectId", "lifecycle", "assigneeStaffId", "ticketNumber"])
     .index("by_project_number", ["projectId", "ticketNumber"])
@@ -328,9 +395,29 @@ export default defineSchema({
     .index("by_owner_project_group", ["ownerCustomerId", "projectId", "lifecycle", "customerQueueGroup", "ticketNumber"])
     .index("by_owner_project", ["ownerCustomerId", "projectId", "lifecycle", "ticketNumber"])
     .index("by_owner_archived", ["ownerCustomerId", "projectId", "lifecycle", "archivedAt"])
+    .index("by_business_project_group", ["businessId", "projectId", "lifecycle", "customerQueueGroup", "ticketNumber"])
+    .index("by_business_project_lane", ["businessId", "projectId", "lifecycle", "status", "ticketNumber"])
+    .index("by_business_project", ["businessId", "projectId", "lifecycle", "ticketNumber"])
+    .index("by_business_done", ["businessId", "projectId", "lifecycle", "status", "doneAt"])
+    .index("by_business_archived", ["businessId", "projectId", "lifecycle", "archivedAt"])
+    // Finds what the backfill still has to bring over (convex/businesses.ts).
+    .index("by_owner_business", ["ownerCustomerId", "businessId"])
+    // The staff queue, highest queueKey first, and its filters (domain/staff_list.ts).
+    .index("by_project_queue", ["projectId", "lifecycle", "queueKey"])
+    .index("by_project_status_queue", ["projectId", "lifecycle", "status", "queueKey"])
+    .index("by_project_assignee_queue", ["projectId", "lifecycle", "assigneeStaffId", "queueKey"])
+    .index("by_business_queue", ["businessId", "projectId", "lifecycle", "queueKey"])
+    .index("by_project_updated", ["projectId", "lifecycle", "updatedAt"])
+    // The groups of Today (domain/today.ts).
+    .index("by_project_lane_queue", ["projectId", "lifecycle", "todayLane", "queueKey"])
+    .index("by_project_today", ["projectId", "lifecycle", "todayLane", "plannedFor", "queueKey"])
+    .index("by_project_quiet", ["projectId", "lifecycle", "todayLane", "plannedFor", "quietSince"])
+    .index("by_project_assignee_check", ["projectId", "lifecycle", "assigneeStaffId", "customerCheck", "doneAt"])
+    .index("by_project_check", ["projectId", "lifecycle", "customerCheck", "doneAt"])
     .index("by_project_ticket", ["projectKey", "ticketNumber"])
+    .index("by_shared", ["sharedId"])
     .index("by_project_lifecycle", ["projectId", "lifecycle", "ticketNumber"])
-    .searchIndex("search_text", { searchField: "searchText", filterFields: ["projectId", "ownerCustomerId", "lifecycle", "status", "assigneeStaffId"] }),
+    .searchIndex("search_pieces", { searchField: "searchPieces", filterFields: ["projectId", "ownerCustomerId", "businessId", "lifecycle", "status", "assigneeStaffId"] }),
   // The Convex Auth user (the core's opaque userId). Exactly one principal kind:
   // a pending Google identity has no workspace access until it is bound.
   users: defineTable({
@@ -366,6 +453,10 @@ export default defineSchema({
     // Normalized lowercase ASCII; the username component stores the same value.
     username: v.string(),
     displayName: v.string(),
+    // The customer this person belongs to. Absent only until the backfill reached them.
+    businessId: v.optional(v.id("businesses")),
+    // While their Tickets follow them to another customer: when that last came further.
+    movingSince: v.optional(v.number()),
     status: principalStatus,
     generation: v.number(),
     validAfter: v.number(),
@@ -380,7 +471,8 @@ export default defineSchema({
     createdAt: v.number(),
     updatedAt: v.number(),
   }).index("by_user", ["userId"])
-    .index("by_username", ["username"]),
+    .index("by_username", ["username"])
+    .index("by_business", ["businessId", "status"]),
   pilotRelease: defineTable({
     ticketDisposalDeadline: v.optional(v.number()),
     retention: v.optional(v.object({
@@ -448,6 +540,8 @@ export default defineSchema({
     eligibilityConfirmed: v.optional(v.literal(true)),
     // Who the Owner made the link for. Only the Owner's list shows it.
     label: v.optional(v.string()),
+    // Whose people the link adds to. Without one, whoever uses it becomes a customer of their own.
+    businessId: v.optional(v.id("businesses")),
     projectId: v.id("projects"),
     secretDigest: v.string(),
     status: invitationStatus,

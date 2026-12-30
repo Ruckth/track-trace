@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { useProjectMembers } from "@/app/adapter";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Choice } from "@/components/ui/choice";
@@ -23,11 +22,12 @@ import { useCaptureSettings, useLineActions, useLineAiSettings, useLineBots, use
 import { ChatCaptureSwitch, LineCapture } from "./line-capture";
 import { LineAiReviews, LineAiSetup, providerNames } from "./line-assistant";
 import { LineNotices } from "./line-notices";
+import { ChatCustomer, useChatCustomer } from "./chat-customer";
 import { AnswerQuestion } from "./answer-question";
 import { ReadyAnswers } from "./ready-answers";
 import { LineWorkQuestion } from "./line-work";
 import { useLineCopy } from "./line-copy";
-import { chatSettings, chatTarget, useTask } from "./line-task";
+import { chatCustomer, chatSettings, chatTarget, useTask } from "./line-task";
 import { NewChats, newChatId, NewsChoice, RemoveChat, useNewChats, WaitingChats, type AssistantState } from "./new-chats";
 
 const consoleURL = "https://developers.line.biz/console/";
@@ -86,19 +86,18 @@ function AddBot({ project, close, openBot }: {
 
 function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; close: () => void }) {
   const copy = useLineCopy();
-  const { members } = useProjectMembers(bot.projectId, true, false);
   const { updateChat } = useLineActions();
   const { busy, run } = useTask(code => {
     if (code === "LINE_CHAT_ENROLLMENT_CHANGED") close();
   });
-  const [owner, setOwner] = useState(chat.ownerCustomerId ?? "");
+  const customer = useChatCustomer(chat);
   const [news, setNews] = useState(chat.notify !== "off");
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     void run(async () => {
       await updateChat({
-        ...chatTarget(chat), ...chatSettings(chat), approve: false, ownerCustomerId: members?.find(member => member.customerId === owner)?.customerId,
+        ...chatTarget(chat), ...chatSettings(chat), ...customer.settings, approve: false,
         displayNameOverride: String(fields.get("name")), notify: news ? "own" : "off",
       });
       close();
@@ -107,13 +106,10 @@ function ChatSettings({ chat, bot, close }: { chat: LineChat; bot: LineBot; clos
   return <Dialog open onOpenChange={close} title={copy.editChat} description={chatName(chat)}>
     <form onSubmit={submit} className="grid gap-3">
       <Field label={copy.displayName}><Input name="name" defaultValue={chat.displayNameOverride} maxLength={120} placeholder={chat.name ?? shownName({ kind: chat.kind })} /></Field>
-      <Field label={copy.ticketOwner}><Select value={owner} onChange={event => setOwner(event.target.value)}>
-        <option value="">{copy.staffOnly}</option>
-        {members?.map(member => <option key={member.customerId} value={member.customerId}>{member.displayName ?? member.username}</option>)}
-      </Select></Field>
-      {bot.talks && <NewsChoice kind={chat.kind} owned={!!owner} checked={news} onChange={setNews} />}
+      <ChatCustomer projectId={bot.projectId} value={customer.picked} moved={customer.moved} onChange={customer.pick} label={copy.customer} disabled={busy} />
+      {bot.talks && <NewsChoice kind={chat.kind} owned={!!customer.picked} checked={news} onChange={setNews} />}
       <LinePeople chatId={chat._id} />
-      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy} disabled={!members}>{copy.save}</Button></DialogFooter>
+      <DialogFooter onCancel={close} busy={busy}><Button type="submit" busy={busy}>{copy.save}</Button></DialogFooter>
     </form>
   </Dialog>;
 }
@@ -205,13 +201,14 @@ function BotDetail({ bot, back, assistant }: { bot: LineBot; back: () => void; a
             const assists = chat.state === "active" && !capture?.projectEnabled && ((assistant.ready && bot.state === "active") || chat.assistantEnabled);
             return <Fragment key={chat._id}><TableRow className={assists ? "border-0" : undefined}>
             <TableCell><span className="font-medium">{shownName(chat)}</span>
+              {chat.customerName && <div className="text-xs">{chat.customerName}</div>}
               <div className="text-xs text-muted-foreground">{copy.chatKinds[chat.kind]}{chat.memberCount !== undefined && ` · ${copy.members(chat.memberCount)}`}
                 {!(chat.displayNameOverride ?? chat.name) && ` · ${copy.added(formatDate(chat.joinedAt))}`}</div></TableCell>
             <TableCell><Chip>{copy.chatStates[chat.state]}</Chip></TableCell>
             <TableCell><div className="flex flex-wrap gap-1">
               {chat.state === "rejected" && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(async () => {
                 const from = document.activeElement;
-                await decide(chat, "active", () => actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), approve: true, rejected: true }));
+                await decide(chat, "active", () => actions.updateChat({ ...chatTarget(chat), ...chatSettings(chat), ...chatCustomer(chat), approve: true, rejected: true }));
                 if (focusIsFree(from)) document.getElementById(newChatId(chat))?.focus();
               })}>{copy.approve}</Button>}
               {(chat.state === "active" || chat.state === "muted") && <>

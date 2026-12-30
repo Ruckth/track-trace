@@ -72,7 +72,7 @@ export function IssueDetails({ ticket, onClose, onFind, onOpenPhotos, onOpenPage
         </Disclosure>}
         <Disclosure lazy icon={<FileCode2 aria-hidden />} title={t("pagesTitle")}><TicketPages ticket={ticket} staff={false} onOpenPage={onOpenPage} /></Disclosure>
         <Disclosure lazy icon={<History aria-hidden />} title={t("detailHistory")}>
-          <TicketHistory id={ticket._id} staff={false} agreed={ticket.agreed} origin={ticket.origin} createdAt={ticket.createdAt} />
+          <TicketHistory id={ticket._id} staff={false} agreed={ticket.agreed} origin={ticket.origin} sentBy={ticket.sentBy} createdAt={ticket.createdAt} />
         </Disclosure>
       </div>
       {onArchive && <Button type="button" variant="ghost" className="-ms-2 text-muted-foreground" busy={busy} disabled={editing} onClick={() => {

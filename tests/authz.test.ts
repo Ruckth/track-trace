@@ -10,18 +10,19 @@ import {
   canUseProject,
   canUseStaffControls,
   canWriteTicket,
+  hasCustomer,
   newTicketOwnership,
   ownsTicket,
 } from "../convex/authz";
 import { actorFromAdmission, googleFlowAdmissible } from "../convex/identity_rules";
 
 const live = { status: "active" as const, generation: 2 };
-function admitted(principal: "staff" | "customer", id: string) {
+function admitted(principal: "staff" | "customer", id: string, businessId?: string) {
   return actorFromAdmission({
     sessionUserId: "user_1",
     admission: { principal, userId: "user_1", generation: 2, ...(principal === "staff" ? { staffId: id } : { customerId: id }) },
     staff: { ...live, userId: "user_1", role: "staff" },
-    customer: { ...live, userId: "user_1" },
+    customer: { ...live, userId: "user_1", ...(businessId ? { businessId } : {}) },
   });
 }
 const staff = admitted("staff", "staff_1");
@@ -131,4 +132,32 @@ test("staff use every active Project; customers only ones they were added to", (
   assert.equal(canUseProject(customer, active, false), false);
   assert.equal(canUseProject(staff, archived, false), false);
   assert.equal(canUseProject(customer, archived, true), false);
+});
+
+test("a Ticket belongs to a customer, and a Restricted one to its own person", () => {
+  const nok = admitted("customer", "nok", "clinic"), som = admitted("customer", "som", "clinic"), ploy = admitted("customer", "ploy", "dental");
+  const restricted = { routingClassification: { restricted: true } };
+  const readers = (ticket: Parameters<typeof canReadTicket>[1]) => [nok, som, ploy].map(person => canReadTicket(person, ticket));
+  assert.deepEqual(nok, { role: "customer", customerId: "nok", businessId: "clinic" });
+  assert.deepEqual(readers({ businessId: "clinic", ownerCustomerId: "nok" }), [true, true, false]);
+  assert.deepEqual(readers({ businessId: "clinic", ownerCustomerId: "nok", ...restricted }), [true, false, false]);
+  // No own person: everybody of the customer, and nobody once it is Restricted.
+  assert.deepEqual(readers({ businessId: "clinic" }), [true, true, false]);
+  assert.deepEqual(readers({ businessId: "clinic", ...restricted }), [false, false, false]);
+  // Its person belongs to another customer now.
+  assert.deepEqual(readers({ businessId: "dental", ownerCustomerId: "nok" }), [false, false, true]);
+  assert.deepEqual(readers({ businessId: "dental", ownerCustomerId: "nok", ...restricted }), [false, false, false]);
+  assert.equal(ownsTicket(nok, { businessId: "dental", ownerCustomerId: "nok" }), false);
+  assert.equal(ownsTicket(som, { businessId: "clinic", ownerCustomerId: "nok" }), false);
+});
+
+test("a missing customer opens nothing to anybody but the Ticket's own person", () => {
+  const nok = admitted("customer", "nok", "clinic"), before = admitted("customer", "nok"), som = admitted("customer", "som", "clinic");
+  for (const ticket of [{ ownerCustomerId: "nok" }, { ownerCustomerId: "nok", routingClassification: { restricted: true } }]) {
+    assert.deepEqual([nok, before, som].map(person => canReadTicket(person, ticket)), [true, true, false]);
+  }
+  // The Ticket is brought over and its person is not yet.
+  assert.deepEqual([before, admitted("customer", "som")].map(person => canReadTicket(person, { businessId: "clinic", ownerCustomerId: "nok" })), [true, false]);
+  assert.equal(canReadTicket(admitted("customer", "som"), { businessId: "clinic" }), false);
+  assert.deepEqual([{}, { businessId: "clinic" }, { ownerCustomerId: "nok" }].map(ticket => hasCustomer(ticket)), [false, true, true]);
 });

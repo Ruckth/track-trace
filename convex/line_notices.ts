@@ -1,18 +1,26 @@
 /** News for many groups, for staff. Rules live in domain/line_notices.ts. */
 import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import type { MutationCtx, QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { ActionCtx, MutationCtx, QueryCtx } from "./_generated/server";
 import { createLine } from "./adapters/line";
-import { assertStaffActor } from "./authz";
+import { assertStaffActor, type LiveActor } from "./authz";
 import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
+import { inProject } from "./domain/businesses";
+import { hasLegacyAccess } from "./pilot_access";
+import { requireUsableProject } from "./domain/projects";
 import { lineTalkEnabled } from "./domain/line_news";
 import {
-  botsShort, heard, holdNotice, launchNotice, messagesLeft, newsIds, noticeChat, noticeChats, noticeWords, onTheWay, postponeNotice,
+  botsShort, heard, holdNotice, launchNotice, messagesLeft, newsIds, noticeChat, noticeChats, noticeTitles, noticeWords, onTheWay, postponeNotice,
   remindLate, resendNotice, retryable, rowsOf, watchPromise, NOTICE_CHATS, type Checked,
 } from "./domain/line_notices";
 import { coveredBy } from "./domain/line_notice_promise";
+import { copyNamed, reserveCopy, UNUSED_COPY_MS } from "./domain/chat_pictures";
+import { dropPicture, NEWS_AUDIENCE } from "./domain/news";
+import { mediaFilesHost, storeChatFile } from "./domain/media_files";
+import { CHAT_PICTURE_BYTES, CHAT_PICTURE_SIDE } from "../shared/chat-picture";
+import { assertPreparedRaster } from "../shared/raster-structure";
 import { internalActorMutation, internalJobAction, internalJobMutation, internalJobQuery, lineStaffAction, staffMutation, staffQuery } from "./functions";
 import { openLineSecret } from "./line_crypto";
 import { kind as chatKind, locale } from "./line_schema";
@@ -44,10 +52,11 @@ const targetOf = async (ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, ch
   };
 };
 
-async function onNotice(ctx: Pick<QueryCtx, "db">, noticeId: Id<"lineNotices">) {
+/** News for the app alone needs no LINE, so it also works where the older tools are off. Groups ask `talkingProject`. */
+async function onNotice(ctx: QueryCtx & { actor: LiveActor }, noticeId: Id<"lineNotices">) {
   const current = await ctx.db.get(noticeId);
   if (!current) throw new Error("LINE_NOTICE_GONE");
-  await lineProject(ctx, current.projectId);
+  await requireUsableProject(ctx, ctx.actor, current.projectId);
   return current;
 }
 
@@ -170,18 +179,18 @@ const checked = { sizes: v.array(size), quotas: v.array(quota) };
 
 /** The ticked chats as they are now, each with its people. Anything that changed stops the send, so staff see it first. */
 async function going(ctx: MutationCtx, projectId: Id<"projects">, chats: Infer<typeof ticked>, sizes: Infer<typeof size>[], quotas: Infer<typeof quota>[],
-  checked?: Checked) {
+  checked?: Checked, anyway?: Doc<"lineNoticeChats">[]) {
   if (!chats.length) throw new Error("LINE_NOTICE_NO_GROUPS");
   if (chats.length > NOTICE_CHATS) throw new Error("LINE_NOTICE_TOO_MANY");
   const list = await Promise.all([...new Map(chats.map(chat => [chat.chatId, chat])).values()].map(async ({ chatId, joinedAt }) => {
     const chat = await ctx.db.get(chatId);
     const talking = chat?.projectId === projectId && chat.joinedAt === joinedAt ? await noticeChat(ctx, chat) : null;
-    const people = sizes.find(item => item.chatId === chatId)?.people;
+    const people = sizes.find(item => item.chatId === chatId)?.people ?? anyway?.find(row => row.chatId === chatId)?.people;
     if (!talking) throw new Error("LINE_CHAT_STATE_CHANGED");
     if (people === undefined) throw new Error("LINE_NOTICE_GROUP_UNREADABLE");
     return { talking, people };
   }));
-  if ((await botsShort(ctx, projectId, list, quotas, checked)).size) throw new Error("LINE_NOTICE_LIMIT");
+  if (!anyway && (await botsShort(ctx, projectId, list, quotas, checked)).size) throw new Error("LINE_NOTICE_LIMIT");
   return list;
 }
 
@@ -191,27 +200,57 @@ const staffOf = (ctx: Pick<MutationCtx, "db">, actor: { staffId?: string }) => {
   return staffId;
 };
 
-const fresh = { ...project, ...words, ...checked, kind: noticeKind, nextAt: v.optional(v.number()), chats: ticked, morning: v.boolean(), requestId: v.string() };
+/** The news around the words: its title and day, and whether and to whom the app shows it. */
+const news = {
+  titleTh: v.optional(v.string()), titleEn: v.optional(v.string()), startsOn: v.optional(v.number()),
+  app: v.optional(v.boolean()), audience: v.optional(v.array(v.id("businesses"))),
+};
+const written = { ...project, ...words, ...news, kind: noticeKind, nextAt: v.optional(v.number()), chats: ticked, morning: v.boolean(), requestId: v.string() };
+const fresh = { ...written, ...checked, picture: v.optional(v.string()) };
+
+/** The chosen customers, all of them of this Project. Left out: everybody. */
+async function chosen(ctx: Pick<QueryCtx, "db">, projectId: Id<"projects">, audience: Id<"businesses">[] | undefined) {
+  if (!audience) return undefined;
+  const once = [...new Set(audience)];
+  if (!once.length) throw new Error("LINE_NOTICE_NO_CUSTOMERS");
+  if (once.length > NEWS_AUDIENCE) throw new Error("LINE_NOTICE_TOO_MANY_CUSTOMERS");
+  for (const businessId of once) {
+    if (!await inProject(ctx, projectId, businessId)) throw new Error("LINE_NOTICE_CUSTOMERS_CHANGED");
+  }
+  return once;
+}
 
 export const create = internalActorMutation({
   name: "line_notices:create", args: fresh,
-  handler: async (ctx, { projectId, kind, textTh, textEn, nextAt, chats, morning, requestId, sizes, quotas }): Promise<Id<"lineNotices">> => {
+  handler: async (ctx, { projectId, kind, textTh, textEn, titleTh, titleEn, startsOn, app, audience, picture, chats, morning, requestId, sizes, quotas, ...input }): Promise<Id<"lineNotices">> => {
     assertStaffActor(ctx.actor);
-    await talkingProject(ctx, projectId);
+    // The app needs no LINE.
+    if (chats.length || !app) await talkingProject(ctx, projectId);
+    else await requireUsableProject(ctx, ctx.actor, projectId);
     const staffId = staffOf(ctx, ctx.actor);
     const earlier = await ctx.db.query("lineNotices").withIndex("by_request", q => q.eq("projectId", projectId).eq("requestId", requestId)).first();
     if (earlier) return earlier._id;
-    const list = await going(ctx, projectId, chats, sizes, quotas);
-    const { th, en } = noticeWords({ th: textTh, en: textEn }, list.map(({ talking }) => talking.bot.locale));
+    const list = chats.length || !app ? await going(ctx, projectId, chats, sizes, quotas) : [];
+    // A customer picks a language in the app, so news there is written in both.
+    const locales = list.map(({ talking }) => talking.bot.locale);
+    const { th, en } = noticeWords({ th: textTh, en: textEn }, app ? ["th", "en", ...locales] : locales);
+    const titles = noticeTitles({ th: titleTh, en: titleEn }, app === true);
+    const audienceIds = app ? await chosen(ctx, projectId, audience) : undefined;
+    const copy = picture ? await copyNamed(ctx, picture) : null;
+    if (picture && (copy?.state !== "ready" || copy.ticketId || copy.noticeId)) throw new Error("LINE_NOTICE_PICTURE_FAILED");
+    // Only a group is promised more news, and only a group has a night to wait out.
+    const nextAt = list.length ? input.nextAt : undefined;
     const now = Date.now();
     const noticeId = await ctx.db.insert("lineNotices", {
       projectId, kind, textTh: th, textEn: en, staffId, createdAt: now, wordsAt: now, requestId,
       nextAt: kind === "problem" ? nextAt : undefined, dueAt: kind === "problem" ? nextAt : undefined,
+      titleTh: titles.th, titleEn: titles.en, startsOn, picture, ...(app ? { app: true, audienceBusinesses: audienceIds } : {}),
     });
+    if (copy) await ctx.db.patch(copy._id, { noticeId, expiresAt: undefined });
     for (const { talking: { chat }, people } of list) {
       await ctx.db.insert("lineNoticeChats", { noticeId, chatId: chat._id, joinedAt: chat.joinedAt, people, state: "waiting" });
     }
-    const sendAt = await holdNotice(ctx, noticeId, morning);
+    const sendAt = await holdNotice(ctx, noticeId, morning && list.length > 0);
     if (kind === "problem" && nextAt !== undefined) {
       if (nextAt <= sendAt) throw new Error("LINE_NOTICE_NEXT_TOO_SOON");
       await watchPromise(ctx, noticeId, nextAt);
@@ -220,13 +259,46 @@ export const create = internalActorMutation({
   },
 });
 
-/** Sends a new notice to the ticked chats, after the time in which it can be taken back. */
+export const reservePicture = internalActorMutation({
+  name: "line_notices:reservePicture", args: { ...project, width: v.number(), height: v.number() },
+  handler: async (ctx, { projectId, ...size }): Promise<string> => {
+    assertStaffActor(ctx.actor);
+    await lineProject(ctx, projectId);
+    return await reserveCopy(ctx, { order: 0, ...size, expiresAt: Date.now() + UNUSED_COPY_MS });
+  },
+});
+
+/** The browser's copy of the picture: a JPEG, at most 1024 px and 1 MB, checked as a chosen photo is. */
+async function storePicture(ctx: ActionCtx, projectId: Id<"projects">, bytes: ArrayBuffer): Promise<string> {
+  let picture;
+  try { picture = assertPreparedRaster(new Uint8Array(bytes)); } catch { throw new Error("INVALID_INPUT"); }
+  const { type, width, height } = picture;
+  if (type !== "image/jpeg" || bytes.byteLength > CHAT_PICTURE_BYTES || Math.max(width, height) > CHAT_PICTURE_SIDE) throw new Error("INVALID_INPUT");
+  const name = await ctx.runMutation(internal.line_notices.reservePicture, { projectId, width, height });
+  try { await storeChatFile(name, new Uint8Array(bytes)); } catch (error) {
+    console.error({ code: "NEWS_PICTURE_NOT_STORED", errorClass: error instanceof Error ? error.constructor.name : typeof error });
+    await ctx.runMutation(internal.chat_pictures.drop, { name });
+    throw new Error("LINE_NOTICE_PICTURE_FAILED");
+  }
+  await ctx.runMutation(internal.chat_pictures.keep, { name });
+  return name;
+}
+
+/** Sends new news to the ticked chats, the app or both, after the time in which it can be taken back. */
 export const send = lineStaffAction({
   name: "line_notices:send",
-  args: { ...project, ...words, kind: noticeKind, nextAt: v.optional(v.number()), chats: ticked, morning: v.boolean(), requestId: v.string() },
-  handler: async (ctx, args): Promise<Id<"lineNotices">> => {
-    const found = await ctx.runMutation(internal.line_notices.targets, { projectId: args.projectId, chatIds: args.chats.map(chat => chat.chatId) });
-    return await ctx.runMutation(internal.line_notices.create, { ...args, ...await askLine(found) });
+  args: { ...written, image: v.optional(v.bytes()) },
+  handler: async (ctx, { image, ...args }): Promise<Id<"lineNotices">> => {
+    const read = args.chats.length
+      ? await askLine(await ctx.runMutation(internal.line_notices.targets, { projectId: args.projectId, chatIds: args.chats.map(chat => chat.chatId) }))
+      : { sizes: [], quotas: [] };
+    const picture = image ? await storePicture(ctx, args.projectId, image) : undefined;
+    try {
+      return await ctx.runMutation(internal.line_notices.create, { ...args, ...read, ...(picture ? { picture } : {}) });
+    } catch (error) {
+      if (picture) await ctx.runMutation(internal.chat_pictures.drop, { name: picture });
+      throw error;
+    }
   },
 });
 
@@ -235,23 +307,31 @@ export const createEnd = internalActorMutation({
   handler: async (ctx, { noticeId, textTh, textEn, chats, morning, sizes, quotas }) => {
     assertStaffActor(ctx.actor);
     const current = await onNotice(ctx, noticeId);
-    await talkingProject(ctx, current.projectId);
+    if (chats.length || !current.app) await talkingProject(ctx, current.projectId);
     staffOf(ctx, ctx.actor);
     if (current.kind !== "problem" || current.endedAt !== undefined || current.sendAt !== undefined) throw new Error("LINE_NOTICE_ENDED");
     const rows = await rowsOf(ctx, noticeId);
+    // A group that had the news, or will, hears the end of it too, unless nothing can reach it any more.
+    if (current.app && !chats.length && await lineTalkEnabled(ctx)) for (const row of rows.filter(heard)) {
+      const chat = await ctx.db.get(row.chatId);
+      if (chat?.joinedAt === row.joinedAt && await noticeChat(ctx, chat)) throw new Error("LINE_NOTICE_GROUPS_FIRST");
+    }
     if (chats.some(chat => !rows.some(row => row.chatId === chat.chatId && row.joinedAt === chat.joinedAt && heard(row)))) {
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
     const cancels = await newsIds(ctx, rows.filter(row => chats.some(chat => chat.chatId === row.chatId)));
-    const list = await going(ctx, current.projectId, chats, sizes, quotas, { cancels });
-    const { th, en } = noticeWords({ th: textTh, en: textEn }, list.map(({ talking }) => talking.bot.locale));
+    // The app shows the ending whatever LINE can take, so for its news a month that is used up does not stop it.
+    const list = chats.length || !current.app ? await going(ctx, current.projectId, chats, sizes, quotas, { cancels }, current.app ? rows : undefined) : [];
+    const locales = list.map(({ talking }) => talking.bot.locale);
+    const { th, en } = noticeWords({ th: textTh, en: textEn }, current.app ? ["th", "en", ...locales] : locales);
     // `wordsAt` stays: an ending that is taken back must not restart the time for Try again.
     await ctx.db.patch(noticeId, { endTextTh: th, endTextEn: en, ending: true, wordsAt: current.wordsAt ?? Date.now() });
     for (const row of rows) {
       const item = list.find(({ talking }) => talking.chat._id === row.chatId);
       await ctx.db.patch(row._id, { endDeliveryId: undefined, endState: item ? "waiting" : undefined, ...(item ? { people: item.people } : {}) });
     }
-    await holdNotice(ctx, noticeId, morning);
+    // Only a group has a night to wait out. The app alone still gets the time to take it back.
+    await holdNotice(ctx, noticeId, morning && list.length > 0);
   },
 });
 
@@ -259,8 +339,10 @@ export const createEnd = internalActorMutation({
 export const end = lineStaffAction({
   name: "line_notices:end", args: { ...notice, ...project, ...words, chats: ticked, morning: v.boolean() },
   handler: async (ctx, { projectId, ...args }): Promise<void> => {
-    const found = await ctx.runMutation(internal.line_notices.targets, { projectId, noticeId: args.noticeId, chatIds: args.chats.map(chat => chat.chatId) });
-    await ctx.runMutation(internal.line_notices.createEnd, { ...args, ...await askLine(found) });
+    const read = args.chats.length
+      ? await askLine(await ctx.runMutation(internal.line_notices.targets, { projectId, noticeId: args.noticeId, chatIds: args.chats.map(chat => chat.chatId) }))
+      : { sizes: [], quotas: [] };
+    await ctx.runMutation(internal.line_notices.createEnd, { ...args, ...read });
   },
 });
 
@@ -281,9 +363,22 @@ export const undo = staffMutation({
       await ctx.db.patch(noticeId, { sendAt: undefined, ending: undefined, morning: undefined, attempt: undefined, endTextTh: undefined, endTextEn: undefined });
       for (const row of rows) if (row.endState === "waiting") await ctx.db.patch(row._id, { endState: undefined });
     } else {
+      await dropPicture(ctx, current);
       for (const row of rows) await ctx.db.delete(row._id);
       await ctx.db.delete(noticeId);
     }
+  },
+});
+
+/** Takes news out of the app, at any time. What a group was sent stays in its chat. */
+export const takeBack = staffMutation({
+  name: "line_notices:takeBack", args: notice,
+  handler: async (ctx, { noticeId }) => {
+    const current = await onNotice(ctx, noticeId);
+    if (current.appAt === undefined || current.takenBackAt !== undefined) return;
+    // Out of the app, its words go when a group's would.
+    await ctx.db.patch(noticeId, { takenBackAt: Date.now(), eraseAt: undefined });
+    await dropPicture(ctx, current);
   },
 });
 
@@ -347,7 +442,7 @@ export const start = internalJobAction({
 export const list = staffQuery({
   name: "line_notices:list", args: project,
   handler: async (ctx, { projectId }) => {
-    await lineProject(ctx, projectId);
+    await requireUsableProject(ctx, ctx.actor, projectId);
     const [on, reachable, notices] = await Promise.all([
       lineTalkEnabled(ctx), noticeChats(ctx, projectId),
       ctx.db.query("lineNotices").withIndex("by_project", q => q.eq("projectId", projectId)).order("desc").take(8),
@@ -363,13 +458,17 @@ export const list = staffQuery({
       items.push({
         noticeId: current._id, kind: current.kind, createdAt: current.createdAt, sentAt: current.sendAt === undefined ? current.wordsAt : undefined,
         text: current.textTh ?? current.textEn, nextAt: current.nextAt, endedAt: current.endedAt,
+        title: current.titleTh ?? current.titleEn, app: current.app === true,
+        inApp: current.appAt !== undefined && current.takenBackAt === undefined, takenBack: current.takenBackAt !== undefined,
         sendAt: current.sendAt, ending: current.ending === true, morning: current.morning === true,
-        canEnd: current.kind === "problem" && current.endedAt === undefined && current.sendAt === undefined && rows.some(heard),
+        canEnd: current.kind === "problem" && current.endedAt === undefined && current.sendAt === undefined
+          && (rows.some(heard) || (current.appAt !== undefined && current.takenBackAt === undefined)),
         followed: rows.some(row => newer.has(row.chatId)), chats,
       });
       // The same rule the inbox reminder follows.
       for (const chatId of coveredBy(current, rows)) newer.add(chatId);
     }
-    return { on, groups: reachable.length, notices: items };
+    // A picture can be added only where the file store is set up.
+    return { on, groups: reachable.length, pictures: !!mediaFilesHost() && await hasLegacyAccess(ctx), notices: items };
   },
 });

@@ -37,7 +37,7 @@ export type CurrentSession = {
 /** A Convex Auth session: short-lived access JWT plus the rotating refresh token. */
 export type SessionTokens = { accessToken: string; refreshToken: string; refreshTokenExpiresAt: number };
 
-type TicketCreateInput = { title: string; description: string; requestId: string; projectKey?: string };
+type TicketCreateInput = Pick<FunctionArgs<typeof api.tickets.createTextTicket>, "title" | "description" | "requestId" | "projectKey" | "toldVia"> & { customer?: string };
 type TicketCreateResult = { ticket: TicketDocument; created: boolean; requestId: string };
 type TicketUpdateInput = { ref: TicketRef; title?: string; description?: string; expectedVersion: number };
 type TicketStatusInput = { ref: TicketRef; status: TicketStatus; expectedVersion: number };
@@ -86,6 +86,8 @@ export interface TicketRemote {
   list(url: string, token: string, projectKey: string | undefined, includeArchived: boolean): Promise<TicketDocument[]>;
   get(url: string, token: string, ref: TicketRef, includeArchived: boolean): Promise<TicketDocument | null>;
   create(url: string, token: string, input: TicketCreateInput): Promise<TicketCreateResult>;
+  /** The customer a name or an id means; a name that is not clear is refused with the near ones. */
+  customerNamed(url: string, token: string, input: { customer: string; projectKey?: string }): Promise<string | undefined>;
   createUploadIntent(url: string, token: string, input: { requestId: string; files: Array<{ name: string; size: number; type: string }> }): Promise<TicketUploadIntent>;
   cancelUploadIntent(url: string, token: string, input: TicketUploadCredentials): Promise<void>;
   attachImages(url: string, token: string, input: TicketAttachInput): Promise<void>;
@@ -120,6 +122,9 @@ type ArchivedVisibility = { before: boolean; after: boolean };
 const WITHIN_ACTIVE: ArchivedVisibility = { before: false, after: false };
 const ARCHIVING: ArchivedVisibility = { before: false, after: true };
 const RESTORING: ArchivedVisibility = { before: true, after: false };
+
+/** The list of a customer's Tickets also says whom the words mean. */
+export const customerCheck = ({ customer, projectKey }: { customer: string; projectKey?: string }) => ({ customer, limit: 1, ...(projectKey === undefined ? {} : { projectKeys: [projectKey] }) });
 
 const listedPage = <Page extends { _id: string; entryPath: string }>({ _id, entryPath, ...page }: Page) => ({ ...page, pageId: _id, entry: entryPath });
 const bundleForm = (bundle: PageBundle) => pageFormData(bundle.entry, bundle.files.map(file => ({ path: file.path, blob: new Blob([file.bytes as BlobPart]) })));
@@ -191,7 +196,12 @@ export class ConvexTicketRemote implements TicketRemote {
   }
 
   async create(url: string, token: string, input: TicketCreateInput) {
-    return await this.client(url, token).mutation(api.tickets.createTextTicket, { title: input.title, description: input.description, requestId: input.requestId, projectKey: input.projectKey });
+    return await this.client(url, token).mutation(api.tickets.createTextTicket, { title: input.title, description: input.description, requestId: input.requestId, projectKey: input.projectKey,
+      customer: input.customer, toldVia: input.toldVia });
+  }
+
+  async customerNamed(url: string, token: string, input: { customer: string; projectKey?: string }) {
+    return (await this.client(url, token).query(api.agent.find, customerCheck(input))).customer;
   }
 
   async createUploadIntent(url: string, token: string, input: { requestId: string; files: Array<{ name: string; size: number; type: string }> }) {

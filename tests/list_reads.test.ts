@@ -8,22 +8,40 @@ import { BOARD_COLUMNS } from "../src/lib/kanban-board";
 const pos = "pos" as Id<"projects">, app = "app" as Id<"projects">;
 const projects = [{ _id: pos, key: "POS" }, { _id: app, key: "APP" }];
 const read = (pathname: string, search = "", phone = false) => firstReads(pathname, search, phone, projects);
-const statuses = (search: string, phone = false) => read("/staff", search, phone)?.lists.map(list => "status" in list ? list.status : "none");
+const statuses = (search: string, phone = false) => read("/staff", search, phone)?.staffLists.map(list => list.status ?? "all");
 
-test("a staff address asks for the lists its workspace opens with", () => {
-  assert.deepEqual(statuses("?project=POS"), BOARD_COLUMNS);
-  assert.deepEqual(read("/staff", "?project=POS")?.lists[0], { projectId: pos, lifecycle: "active", status: "new", assignmentFilter: undefined });
-  assert.equal(read("/staff", "?project=POS")?.showTotals, true);
-  // Phones open the queue of active work; a filter or an assignment narrows it.
-  assert.deepEqual(statuses("?project=POS", true), ["new", "acknowledged", "in_progress", "waiting"]);
-  assert.deepEqual(statuses("?project=POS&filter=done"), ["done"]);
+test("a staff address asks for what its workspace opens with", () => {
+  // Today is the first view for who has chosen none, on a phone too.
+  for (const phone of [false, true]) {
+    const first = read("/staff", "?project=POS", phone);
+    assert.deepEqual([first?.today, first?.staffLists, first?.showTotals], [true, [], false]);
+  }
+  assert.deepEqual(statuses("?project=POS&view=board"), BOARD_COLUMNS);
+  assert.deepEqual(read("/staff", "?project=POS&view=board")?.staffLists[0],
+    { projectId: pos, lifecycle: "active", status: "new", customer: undefined, person: undefined, rules: undefined, sort: "number" });
+  assert.equal(read("/staff", "?project=POS&view=board")?.showTotals, true);
+  // The queue is one list of the open Tickets, most urgent first.
+  const queue = read("/staff", "?view=queue", true)?.staffLists;
+  assert.deepEqual([queue?.length, queue && "open" in queue[0], queue?.[0].sort, queue?.[0].status], [1, true, "queue", undefined]);
+  // A filter or an assignment in the address opens the list it narrows.
+  assert.deepEqual(statuses("?project=POS&filter=done", true), ["done"]);
+  assert.equal(read("/staff", "?assignment=mine")?.today, false);
   assert.equal(read("/staff", "?assignment=mine")?.showTotals, false);
-  assert.ok(read("/staff", "?assignment=mine")?.lists.every(list => "assignmentFilter" in list && list.assignmentFilter === "mine"));
+  assert.ok(read("/staff", "?assignment=mine")?.staffLists.every(list => list.person === "mine"));
+  assert.equal(read("/staff", "?assignment=unassigned&view=table")?.staffLists[0].person, "none");
+  // One customer's Tickets, in the Archive too. The totals count everybody's, so they wait outside.
+  assert.equal(read("/staff", "?customer=k57cafe")?.showTotals, false);
+  for (const search of ["?customer=k57cafe", "?customer=k57cafe&filter=archive"]) {
+    assert.ok(read("/staff", search)?.staffLists.every(list => list.customer === "k57cafe"));
+  }
   // Archive and a table of everything are one list; the archive has no assignment.
-  assert.deepEqual(read("/staff", "?filter=archive&assignment=mine")?.lists, [{ projectId: pos, lifecycle: "archived", status: undefined, assignmentFilter: undefined }]);
-  assert.deepEqual(read("/staff", "?view=table&filter=all")?.lists, [{ projectId: pos, lifecycle: "active", status: undefined, assignmentFilter: undefined }]);
+  assert.deepEqual(read("/staff", "?filter=archive&assignment=mine")?.staffLists,
+    [{ projectId: pos, lifecycle: "archived", status: undefined, customer: undefined, person: undefined, rules: undefined, sort: "number" }]);
+  assert.deepEqual(read("/staff", "?view=table&filter=all")?.staffLists,
+    [{ projectId: pos, lifecycle: "active", status: undefined, customer: undefined, person: undefined, rules: undefined, sort: "number" }]);
   // A search has its own query, asked once its text settles.
-  assert.deepEqual(read("/staff", "?q=printer")?.lists, []);
+  assert.deepEqual(read("/staff", "?q=printer")?.staffLists, []);
+  assert.equal(read("/staff", "?q=printer")?.today, false);
 });
 
 test("a customer address asks for the three home groups", () => {

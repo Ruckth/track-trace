@@ -1,12 +1,12 @@
 /** The monthly report, for the job, staff and the customer. Rules live in domain/customer_reports.ts. */
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
-import { assertCustomerActor } from "./authz";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { assertCustomerActor, belongsTo } from "./authz";
 import { reportLines } from "./customer_report_schema";
 import {
   draftMembers, draftReport, holdMonth, holdReport, newPress, releaseReport, remakeReport, reportChats,
-  restricted, shownLines, tellReport, waitingOf, writeMonth,
+  elsewhere, reportsOf, restricted, shownLines, tellReport, waitingOf, writeMonth, type Whose,
 } from "./domain/customer_reports";
 import { chatName } from "../shared/line-chat-name";
 import { findUsableProject, requireUsableProject } from "./domain/projects";
@@ -27,8 +27,8 @@ export const members = internalJobMutation({
 });
 
 export const draft = internalJobMutation({
-  name: "customer_reports:draft", args: { ...month, customerId: v.id("customers") },
-  handler: async (ctx, args) => await draftReport(ctx, args.projectId, args.customerId, args.month),
+  name: "customer_reports:draft", args: { ...month, businessId: v.optional(v.id("businesses")), customerId: v.optional(v.id("customers")) },
+  handler: async (ctx, args) => await draftReport(ctx, args.projectId, args, args.month),
 });
 
 export const holdRest = internalJobMutation({
@@ -54,6 +54,9 @@ async function staffReport(ctx: Parameters<typeof requireUsableProject>[0], acto
   return found;
 }
 
+const customerName = async (ctx: QueryCtx, { businessId, customerId }: Whose) =>
+  (businessId ? (await ctx.db.get(businessId))?.name : customerId && (await ctx.db.get(customerId))?.displayName) ?? "";
+
 /** What waits for staff, read apart from what is done with, so that history hides none of it. */
 const WAITING = 500, HISTORY = 100;
 
@@ -70,14 +73,14 @@ export const list = staffQuery({
     ]);
     const rows = [...drafts, ...ready, ...[...sent, ...skipped].sort(newestFirst).slice(0, HISTORY)].sort(newestFirst);
     const chatsOf = await reportChats(ctx, projectId);
-    return await Promise.all(rows.map(async ({ _id, _creationTime, projectId: _, customerId, sentBy, press, tellAt, fixedList, openList, ...row }) => {
+    return await Promise.all(rows.map(async ({ _id, _creationTime, projectId: _, businessId, customerId, sentBy, press, tellAt, fixedList, openList, ...row }) => {
       // Where the line about it goes, or waits to go.
       const chats = row.state === "skipped" || (row.state === "sent" && tellAt === undefined) ? []
-        : chatsOf(customerId).map(({ chat }) => chatName(chat));
+        : chatsOf({ businessId, customerId }).map(({ chat }) => chatName(chat));
       return {
         ...row, id: _id, chats,
         fixedList: fixedList.map(({ ticketId: _, ...issue }) => issue), openList: openList.map(({ ticketId: _, ...issue }) => issue),
-        customer: (await ctx.db.get(customerId))?.displayName ?? "",
+        customer: await customerName(ctx, { businessId, customerId }),
         sentBy: sentBy && (await ctx.db.get(sentBy))?.name,
         // Which rows one Undo takes back.
         ...(row.state === "ready" ? { press } : {}),
@@ -165,34 +168,36 @@ export const remake = staffMutation({
   },
 });
 
-/** The customer's own reports of one Project, newest first. */
+/** The reports of the reader's own customer in one Project, newest first. */
 export const mine = customerQuery({
   name: "customer_reports:mine", args: { projectId: v.id("projects") },
   handler: async (ctx, { projectId }) => {
     const customerId = assertCustomerActor(ctx.actor);
     if (!await findUsableProject(ctx, ctx.actor, projectId)) return [];
-    const rows = await ctx.db.query("customerReports").withIndex("by_customer_month",
-      q => q.eq("customerId", customerId).eq("projectId", projectId)).order("desc").take(24);
+    const { businessId } = ctx.actor;
+    const rows = await reportsOf(ctx, { businessId, customerId }, projectId).order("desc").take(24);
     return rows.filter(row => row.state === "sent").map(row => ({ id: row._id, month: row.month }));
   },
 });
 
 /**
- * The page itself. Anything that is not this customer's sent report is nothing.
- * A Ticket restricted since has no line on it any more; the numbers stay.
+ * The page itself. Anything that is not a sent report of the reader's own customer is nothing. A Ticket that was
+ * restricted, or given to another customer, since then has no line on it any more; the numbers stay.
  */
 export const get = customerQuery({
   name: "customer_reports:get", args: { id: v.string() },
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     const id = ctx.db.normalizeId("customerReports", args.id), found = id && await ctx.db.get(id);
-    if (!found || found.customerId !== customerId || found.state !== "sent") return null;
+    const { businessId } = ctx.actor;
+    if (!found || found.state !== "sent" || !belongsTo({ businessId, customerId }, { businessId: found.businessId, ownerCustomerId: found.customerId })) return null;
     const project = await findUsableProject(ctx, ctx.actor, found.projectId);
     if (!project) return null;
     const { month, fixed, open, usualFixMs, lines } = found;
-    const [fixedList, openList] = await Promise.all([shownLines(ctx, found.fixedList, restricted), shownLines(ctx, found.openList, restricted)]);
+    const gone = elsewhere(found), hide = (ticket: Doc<"tickets">) => restricted(ticket) || gone(ticket);
+    const [fixedList, openList] = await Promise.all([shownLines(ctx, found.fixedList, hide), shownLines(ctx, found.openList, hide)]);
     return {
-      project: { key: project.key, name: project.name }, customer: (await ctx.db.get(customerId))!.displayName,
+      project: { key: project.key, name: project.name }, customer: await customerName(ctx, found),
       month, fixed, open, lines, ...(usualFixMs === undefined ? {} : { usualFixMs }),
       fixedList: fixedList.map(({ ticketId: _, ...issue }) => issue), openList: openList.map(({ ticketId: _, ...issue }) => issue),
     };

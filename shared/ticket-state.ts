@@ -36,7 +36,8 @@ export function requireCurrentVersion(doc: { version: number }, expectedVersion:
 /** The parts of a Ticket that decide whose turn it is. Tickets, rows and details all fit. */
 export type CustomerTurn = {
   status: "new" | "acknowledged" | "in_progress" | "waiting" | "done";
-  openAsks?: unknown[];
+  /** `theirs`: only somebody else of the same customer can answer it. */
+  openAsks?: readonly unknown[];
   customerCheck?: "asked" | "confirmed";
   latestReply?: { awaitingCustomer: boolean; answeredCustomerRequest?: boolean };
 };
@@ -47,8 +48,11 @@ export function expectsPlainAnswer(ticket: CustomerTurn) {
     || (!ticket.latestReply?.answeredCustomerRequest && !ticket.openAsks?.length));
 }
 
+/** Whether this reader can answer it. A question about a price waits for the Ticket's own person. */
+export const isMine = (ask: unknown) => (ask as { theirs?: string }).theirs === undefined;
+
 export function customerTicketState(ticket: CustomerTurn): "your_turn" | "fixed" | "sent" | "working" {
-  if (ticket.openAsks?.length || expectsPlainAnswer(ticket) || (ticket.status === "done" && ticket.customerCheck === "asked")) return "your_turn";
+  if (ticket.openAsks?.some(isMine) || expectsPlainAnswer(ticket) || (ticket.status === "done" && ticket.customerCheck === "asked")) return "your_turn";
   if (ticket.status === "done") return "fixed";
   return ticket.status === "new" ? "sent" : "working";
 }

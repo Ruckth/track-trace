@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { TicketMessage } from "../adapters/conversation";
 import type { Outgoing } from "./outbox";
 import type { ProgressLine } from "./progress";
@@ -8,7 +9,7 @@ export type Entry = {
   id: string; role: Side; at: number;
   /** Missing for the text the issue began with. */
   message?: TicketMessage;
-  /** Another key or LINE name on the same side has its own group. */
+  /** Who wrote it, where the side alone does not say it. Another name on the same side has its own group. */
   name?: string;
   /** On its way or not sent. It stands last, and only the rest of the same text joins it. */
   open?: boolean;
@@ -21,10 +22,12 @@ export type Entry = {
   /** They go a second time, and the first may have arrived. */
   again?: boolean;
 };
+/** What stands between the messages: what the team did, or for staff a team note, drawn by the one who gives it. */
+export type ChatLine = ProgressLine | { id: string; at: number; node: ReactNode; word?: undefined };
 export type ChatItem =
   /** `first` shows who, `last` shows when. */
   | { kind: "message"; id: string; entry: Entry; first: boolean; last: boolean }
-  | { kind: "progress"; id: string; line: ProgressLine }
+  | { kind: "progress"; id: string; line: ChatLine }
   | { kind: "new"; id: "new" };
 export type ChatDay = { start: number; items: ChatItem[] };
 
@@ -35,7 +38,7 @@ export const startOfDay = (at: number) => new Date(at).setHours(0, 0, 0, 0);
  * Oldest first. Messages join when they come from the same side on the same day, at most five minutes apart.
  * The "New" line stands above the first message of the other side from `newFrom` on.
  */
-export function chatDays(entries: Entry[], progress: ProgressLine[], { mine, newFrom }: { mine: Side; newFrom?: number }): ChatDay[] {
+export function chatDays(entries: Entry[], progress: ChatLine[], { mine, newFrom }: { mine: Side; newFrom?: number }): ChatDay[] {
   const days: ChatDay[] = [];
   let group: Extract<ChatItem, { kind: "message" }> | undefined;
   const add = (at: number, item: ChatItem) => {
@@ -69,7 +72,7 @@ export function chatDays(entries: Entry[], progress: ProgressLine[], { mine, new
     group = item;
   }
   linesUntil(Infinity);
-  // What has no time of its own, such as "You said it is fixed", is the end of the story.
+  // What has no time of its own, such as "Confirmed as fixed", is the end of the story.
   for (const line of progress.slice(lines)) add(days.at(-1)?.start ?? Date.now(), { kind: "progress", id: line.id, line });
   return days;
 }

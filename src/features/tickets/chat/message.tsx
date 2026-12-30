@@ -60,7 +60,9 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
   const { entry, first, last } = item;
   const { message } = entry;
   const own = entry.role === mine;
-  const author = [!message?.lineTeam && t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
+  // On the customer's side only what somebody else of theirs wrote has a name.
+  const colleague = own && mine === "customer" && entry.name;
+  const author = colleague || [!message?.lineTeam && t(own && mine === "customer" ? "threadYou" : entry.role === "staff" ? "threadTeam" : "threadCustomer"), entry.name].filter(Boolean).join(" · ");
   const reply = message && !entry.open && actions.onReply ? () => actions.onReply!(message) : undefined;
   const slide = useSlide(reply);
   const text = message && !message.ask ? message.body : "";
@@ -78,7 +80,7 @@ export function Message({ item, mine, actions, chosen, onChoose, justSent, found
 
   return <li {...(message ? { "data-message-id": entry.id } : { "data-opening": "" })} data-place={entry.id} tabIndex={-1} data-side={own ? "own" : "other"}
     className={cn("group/message flex min-w-0 flex-col rounded-md outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring", first ? "pt-2.5" : "pt-1", own ? "items-end" : "items-start")}>
-    {/* Their own side needs no name, unless a key or somebody in LINE wrote for the team. */}
+    {/* Their own side needs no name, unless a key or somebody in LINE wrote for the team, or a colleague of the customer did. */}
     {first && (!own || entry.name) ? <div className="flex max-w-full flex-wrap items-center gap-x-1.5 px-0.5 text-xs leading-5">
       <span className="font-semibold [overflow-wrap:anywhere]">{author}</span>{message && actions.besideName?.(message)}
     </div> : <span className="sr-only">{author}</span>}
@@ -118,7 +120,8 @@ function Content({ message, mine, actions, onReply }: { message: TicketMessage; 
   const { t, language } = useI18n();
   const { quote, evidence, ask, link, inReplyTo } = message;
   const quoteText = quote && [
-    t(quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
+    // Words from the LINE group have no name for the customer's people, and are not their own either.
+    quote.by || t(quote.by === "" || quote.lineName === "" ? "threadOther" : quote.role === mine && mine === "customer" ? "threadYou" : quote.role === "staff" ? "threadTeam" : "threadCustomer"),
     quote.link?.kind === "page" ? pageName(quote.link.title, language) : quote.body || quote.link?.url || (quote.hasMedia && t("feedAttachmentReply")),
   ].filter(Boolean).join(" · ");
   const planShown = ask !== undefined && link?.kind === "page" && link.template !== undefined;

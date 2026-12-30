@@ -7,12 +7,20 @@ import { inboxEpoch } from "./inbox";
 import { openForStaff, recordStatusEdge } from "./shop_rewards";
 import { recordCustomerUpdate } from "./inbox";
 import { linePlannedChanged, lineStatusChanged, restQuiet } from "./line_news";
+import { countOpen, noteContact, ticketCustomer } from "./businesses";
+import { countLoad } from "./staff_load";
 import { recordClosing, removeClosing } from "./closings";
+import { recordFix, recountFixes, removeFix } from "./versions";
+import { refreshSearch } from "./ticket_search";
+import { recountShared } from "./same_count";
+import { ticketSearchFields } from "../../shared/search-pieces";
+import { queueKey, todayKeys } from "../../shared/ticket-queue";
 import type { Closing, ClosingAuthor } from "../../shared/ticket-closing";
 import { askStatusHooks } from "./ask_hooks";
 import { validateAnnotationBudget, type AnnotationRecord } from "../annotation_state";
 import { requireLegacyMedia } from "../pilot_access";
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
+import { startNeeds, waitsForOwner, declined, declinedClose } from "../../shared/request";
 
 export type MediaItem = Doc<"tickets">["media"][number];
 
@@ -36,20 +44,24 @@ async function allocateTicketNumber(ctx: MutationCtx, projectId: Id<"projects">)
   return counter.nextNumber;
 }
 
-/** The audit-trail snapshot of a Ticket. A description can be long, so only a change to the text keeps it. */
-export function ticketState(doc: Doc<"tickets">, textChanged = false) {
+/** The audit-trail snapshot of a Ticket. A description can be long, so only a change to the text keeps it, and only a change of customer says who it was. The same goes for the kind and price steps. */
+export function ticketState(doc: Doc<"tickets">, textChanged = false, customerChanged = false, quoteChanged = false) {
   return {
     title: doc.title,
     ...(textChanged ? { description: doc.description } : {}),
     status: doc.status,
     ...(doc.urgencyScore === undefined ? {} : { urgencyScore: doc.urgencyScore }),
     ...(doc.plannedFor === undefined ? {} : { plannedFor: doc.plannedFor }),
+    ...(quoteChanged && doc.kind !== undefined ? { kind: doc.kind } : {}),
+    ...(quoteChanged && doc.quote !== undefined ? { quote: doc.quote } : {}),
     version: doc.version,
     lifecycle: doc.lifecycle,
     mediaCount: doc.media.length,
     ...(doc.tagIds === undefined ? {} : { tagIds: doc.tagIds }),
     annotationCount: doc.annotations.length,
     ...(doc.archivedAt === undefined ? {} : { archivedAt: doc.archivedAt }),
+    ...(customerChanged && doc.businessId !== undefined ? { businessId: doc.businessId } : {}),
+    ...(customerChanged && doc.ownerCustomerId !== undefined ? { ownerCustomerId: doc.ownerCustomerId } : {}),
   };
 }
 
@@ -99,10 +111,13 @@ type TicketState = ReturnType<typeof ticketState>;
 
 /** Ticket fields that versioned state mutations may change. */
 type TicketChanges = Partial<
-  Pick<Doc<"tickets">, "title" | "description" | "status" | "urgencyScore" | "plannedFor" | "media" | "annotations" | "archivedAt" | "lifecycle" | "tagIds">
+  Pick<Doc<"tickets">, "title" | "description" | "status" | "urgencyScore" | "plannedFor" | "media" | "annotations" | "archivedAt" | "lifecycle" | "tagIds"
+    | "businessId" | "ownerCustomerId" | "writers" | "kind" | "quote">
 >;
 
 const changesText = (changes: TicketChanges) => changes.title !== undefined || changes.description !== undefined;
+const changesQuote = (changes: TicketChanges) => "kind" in changes || "quote" in changes;
+const changesCustomer = (changes: TicketChanges) => "businessId" in changes || "ownerCustomerId" in changes;
 
 type TicketChangeAction =
   | "tags_changed"
@@ -118,7 +133,13 @@ type TicketChangeAction =
   | "archived"
   | "restored"
   | "annotation_changed"
-  | "purge_claimed";
+  | "customer_changed"
+  | "customer_undone"
+  | "purge_claimed"
+  | "kind_changed"
+  | "kind_undone"
+  | "quote_changed"
+  | "quote_undone";
 
 type TicketChangePlan<Changes extends TicketChanges> = {
   version: number;
@@ -139,13 +160,13 @@ export function planTicketChange<Changes extends TicketChanges>(input: {
   now: number;
 }): TicketChangePlan<Changes> {
   const version = requireCurrentVersion(input.doc, input.expectedVersion) + 1;
-  const textChanged = changesText(input.changes);
+  const textChanged = changesText(input.changes), customerChanged = changesCustomer(input.changes), quoteChanged = changesQuote(input.changes);
   return {
     version,
     updatedAt: input.now,
     patch: { ...input.changes, version, updatedAt: input.now },
-    before: ticketState(input.doc, textChanged),
-    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }, textChanged),
+    before: ticketState(input.doc, textChanged, customerChanged, quoteChanged),
+    after: ticketState({ ...input.doc, ...input.changes, version, updatedAt: input.now }, textChanged, customerChanged, quoteChanged),
   };
 }
 
@@ -179,18 +200,21 @@ export async function applyTicketChange(
     silentForCustomer?: boolean;
     /** Who the shop counts as resolving, when the author only undoes their own reopen. */
     rewardAuthor?: { actorStaffId?: Id<"staff"> };
+    /** The status a question had taken away, given back: no new start of work. */
+    restoring?: boolean;
     /** What the customer reads about this close. Only a change to done takes it. */
     closing?: { lines: Closing; by: ClosingAuthor };
+    /** The version that fixed it. Only a change to done takes it. */
+    versionId?: Id<"projectVersions">;
   },
 ) {
   if (input.changes.media !== undefined || input.changes.annotations !== undefined) requireLegacyMedia();
   if (input.changes.annotations) validateAnnotationBudget(input.changes.annotations);
+  // A Request starts once both said yes, or an Owner lets it go on. The customer's "not fixed" and every Undo pass.
+  if (input.action === "status_changed" && input.changes.status === "in_progress" && !input.restoring && input.author.actorRole === "staff"
+    && input.doc.status !== "done" && input.doc.status !== "in_progress" && startNeeds(input.doc)) throw new Error("PRICE_NOT_AGREED");
   const plan = planTicketChange(input);
-  if (input.closing && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
-  if (changesText(input.changes)) {
-    const { title, description } = { ...input.doc, ...input.changes };
-    Object.assign(plan.patch, { searchText: `${title} ${description}` });
-  }
+  if ((input.closing || input.versionId) && (plan.before.status === "done" || plan.after.status !== "done")) throw new Error("INVALID_INPUT");
   if (input.doc.routingClassification && (changesText(input.changes)
     || input.changes.media !== undefined || input.changes.annotations !== undefined)) {
     Object.assign(plan.patch, { routingClassification: {
@@ -213,15 +237,26 @@ export async function applyTicketChange(
   // Opened again after it was resolved counts as coming back; taking that opening back does not.
   const again = plan.before.status === "done" && plan.after.status !== "done" && input.action === "status_changed" ? 1
     : plan.before.status !== "done" && plan.after.status === "done" && input.action === "status_undone" ? -1 : 0;
+  if (plan.after.status === "done" && plan.before.status !== "done" && input.action === "status_changed") Object.assign(turnPatch, { doneAt: plan.updatedAt });
   if (again) Object.assign(turnPatch, { cameBack: Math.max(0, (input.doc.cameBack ?? 0) + again) || undefined });
+  // Declined by the customer: closing it claims no fix.
+  const saidNo = declined(input.doc);
+  const next = { ...input.doc, ...input.changes };
+  const waits = next.lifecycle === "active" && plan.after.status !== "done" && waitsForOwner(next);
+  if (waits || input.doc.okWaits !== undefined) Object.assign(turnPatch, { okWaits: waits ? next.quote!.price!.at : undefined });
   await ctx.db.patch(input.doc._id, {
     ...plan.patch, inboxVisibilityVersion: visibilityVersion, ...turnPatch,
+    ...todayKeys({ ...input.doc, ...turnPatch, ...plan.patch }),
     customerQueueGroup: ticketCustomerQueueGroup({ ...input.doc, ...turnPatch, status: plan.after.status }),
+    queueKey: queueKey({ ...input.doc, ...plan.patch }),
   });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) {
     if (plan.before.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.before.status, -1);
     if (plan.after.lifecycle === "active") await changeTotal(ctx, input.doc.projectId, plan.after.status, 1);
   }
+  await countOpen(ctx, input.doc, { ...input.doc, ...input.changes });
+  await countLoad(ctx, input.doc, { ...input.doc, ...plan.patch });
+  if (input.doc.sharedId && (plan.before.lifecycle !== plan.after.lifecycle || changesCustomer(input.changes))) await recountShared(ctx, input.doc.sharedId);
   const eventId = await recordTicketEvent(ctx, {
     ticketId: input.doc._id,
     action: input.action,
@@ -235,13 +270,21 @@ export async function applyTicketChange(
   if (input.closing) await recordClosing(ctx, {
     ticketId: input.doc._id, eventId, ...input.closing, sessionId: input.author.sessionId, staffId: input.author.actorStaffId, createdAt: plan.updatedAt,
   });
-  // Undoing a close leaves its event behind, so the lines go by hand.
-  if (input.action === "status_undone" && plan.before.status === "done") await removeClosing(ctx, input.doc._id, input.sourceEventId!);
+  if (input.versionId) await recordFix(ctx, { versionId: input.versionId, ticketId: input.doc._id, eventId });
+  // Undoing a close leaves its event behind, so the lines and the version go by hand.
+  if (input.action === "status_undone" && plan.before.status === "done") {
+    await removeClosing(ctx, input.doc._id, input.sourceEventId!);
+    await removeFix(ctx, input.doc._id, input.sourceEventId!);
+  }
+  if ((plan.before.status === "done") !== (plan.after.status === "done") || plan.before.lifecycle !== plan.after.lifecycle
+    || declinedClose(input.doc) !== declinedClose(next)) await recountFixes(ctx, input.doc._id);
+  // Resolving, reopening and their Undo change which closing lines stand.
+  if (changesText(input.changes) || (plan.before.status === "done") !== (plan.after.status === "done")) await refreshSearch(ctx, input.doc._id);
   await recordStatusEdge(ctx, { doc: input.doc, before: plan.before, after: plan.after, author: input.rewardAuthor ?? input.author, now: plan.updatedAt });
   if (!input.silentForCustomer && plan.after.lifecycle === "active" && (plan.before.status !== plan.after.status || input.action === "restored")) {
     await recordCustomerUpdate(ctx, input.doc, eventId, plan.after.status, visibilityVersion, input.action === "restored");
   }
-  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true, closed: input.closing !== undefined });
+  if (plan.after.lifecycle === "active" && plan.before.status !== plan.after.status) await lineStatusChanged(ctx, input.doc._id, { silent: input.silentForCustomer === true || saidNo && plan.after.status === "done", closed: input.closing !== undefined || input.versionId !== undefined });
   if (plan.before.status !== plan.after.status || plan.before.lifecycle !== plan.after.lifecycle) await restQuiet(ctx, input.doc._id);
   if (plan.before.plannedFor !== plan.after.plannedFor) await linePlannedChanged(ctx, input.doc._id);
   return { eventId, version: plan.version };
@@ -274,10 +317,16 @@ type NewTicket = {
   media: MediaItem[];
   annotations?: AnnotationRecord[];
   routingClassification?: Doc<"tickets">["routingClassification"];
-  /** Derived from the actor or a verified integration mapping. */
+  /**
+   * Derived from the actor, a verified integration mapping, or what staff chose. The customer of a person is
+   * read here, so nobody who makes a Ticket can forget it.
+   */
   ownership:
-    | { origin: "customer"; ownerCustomerId: Id<"customers"> }
-    | { origin: "staff"; ownerCustomerId?: Id<"customers"> };
+    | { origin: "customer"; ownerCustomerId: Id<"customers">; businessId?: Id<"businesses"> }
+    | { origin: "staff"; ownerCustomerId?: Id<"customers">; businessId?: Id<"businesses"> };
+  kind?: Doc<"tickets">["kind"];
+  /** How they told a colleague, who writes it down for them. */
+  toldVia?: Doc<"tickets">["toldVia"];
   author: TicketAuthor;
   now: number;
 };
@@ -291,22 +340,28 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   const annotations = input.annotations ?? [];
   if (input.media.length || annotations.length) requireLegacyMedia();
   validateAnnotationBudget(annotations);
+  const customer = await ticketCustomer(ctx, input.ownership);
   const ticketNumber = await allocateTicketNumber(ctx, input.project._id);
   const ticketId = await ctx.db.insert("tickets", {
     projectId: input.project._id,
     projectKey: input.project.key,
     title: input.title,
-    searchText: `${input.title} ${input.description}`,
+    ...ticketSearchFields(input),
     lifecycle: "active",
     description: input.description,
     status: "new",
     customerQueueGroup: "active",
+    queueKey: queueKey({ status: "new", createdAt: input.now }),
+    ...todayKeys({ status: "new", updatedAt: input.now }),
     ticketNumber,
     media: input.media,
     annotations,
     version: 0,
     ...(input.routingClassification ? { routingClassification: input.routingClassification } : {}),
-    ...input.ownership,
+    origin: input.ownership.origin,
+    ...customer,
+    ...(input.kind === undefined ? {} : { kind: input.kind }),
+    ...(input.toldVia === undefined ? {} : { toldVia: input.toldVia }),
     ...(input.author.createdVia === undefined ? {} : { createdVia: input.author.createdVia }),
     createdAt: input.now,
     updatedAt: input.now,
@@ -314,6 +369,10 @@ export async function createTicketRecord(ctx: MutationCtx, input: NewTicket) {
   await changeTotal(ctx, input.project._id, "new", 1);
   const created = await ctx.db.get(ticketId);
   if (!created) throw new Error("CREATE_TICKET_FAILED");
+  await countOpen(ctx, null, created);
+  await countLoad(ctx, null, created);
+  const told = input.toldVia ?? (input.author.actorRole === "customer" && input.author.createdVia !== "line" ? "app" : undefined);
+  if (told) await noteContact(ctx, created, told, input.now);
 
   await recordTicketEvent(ctx, {
     ticketId,

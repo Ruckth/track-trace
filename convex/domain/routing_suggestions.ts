@@ -1,3 +1,4 @@
+import { todayKeys } from "../../shared/ticket-queue";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
@@ -11,6 +12,7 @@ import { requireRoutingStaff, type RoutingDb } from "./routing_identity";
 import { chooseAssignee, currentRoutingPolicy, routeTicket, validateTicketClassification, type Policy } from "./routing_policy";
 import { activeRoutingTicket, assignManually } from "./ticket_assignment";
 import { requireCurrentVersion } from "../../shared/ticket-state";
+import { recountFixes } from "./versions";
 
 type Proposal = Pick<Doc<"ticketRoutingSuggestions">,
   "source" | "projectId" | "ticketId" | "ticketVersion" | "policyGeneration" | "ruleRevision" | "area" | "reason">;
@@ -120,7 +122,9 @@ export const classify = mutationOperation({
     await validateTicketClassification(ctx, ticket.projectId, value);
     const routingClassification = { ...value, reviewed: true };
     const now = Date.now();
-    await ctx.db.patch(ticketId, { routingClassification, version, updatedAt: now });
+    await ctx.db.patch(ticketId, { routingClassification, version, updatedAt: now, ...todayKeys({ ...ticket, updatedAt: now }) });
+    // A Ticket that became restricted leaves its version's list.
+    await recountFixes(ctx, ticketId);
     const policy = await currentRoutingPolicy(ctx, ticket.projectId);
     const requestId = crypto.randomUUID();
     const request = { source: "rule" as const, caller: staff.staffId, requestId, ...await hashTicketRequest(requestId) };

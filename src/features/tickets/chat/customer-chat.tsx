@@ -12,8 +12,8 @@ import { COMPUTER, useMediaQuery } from "@/lib/use-media-query";
 import type { Id } from "@convex/_generated/dataModel";
 import { formatTicketNumber } from "../../../../shared/ticket-numbers";
 import { customerTicketState } from "../../../../shared/ticket-state";
-import { quoteOf, type SendArgs, type TicketMessage } from "../adapters/conversation";
-import { openAsksInOrder } from "../customer-queue";
+import { quoteOf, type Quotable, type SendArgs } from "../adapters/conversation";
+import { myAsksInOrder } from "../customer-queue";
 import type { DisposableTicketDraft } from "../draft";
 import { TicketReplyForm } from "../ticket-reply-form";
 import { useBackStep } from "../use-back-step";
@@ -129,7 +129,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
     setBigger(false);
     setCamera(undefined);
     scroll.current?.toEnd();
-    const quoted: Pick<TicketMessage, "_id" | "role" | "body" | "link" | "media"> | undefined = args.inReplyTo && messages.results.find(message => message._id === args.inReplyTo);
+    const quoted: Quotable | undefined = args.inReplyTo && messages.results.find(message => message._id === args.inReplyTo);
     const number = formatTicketNumber(ticket.ticketNumber, ticket.projectKey);
     return follow(args, number, outbox.add({ args, upload, at: Date.now(), number, quote: quoted && quoteOf(quoted) }));
   };
@@ -157,7 +157,7 @@ export function CustomerChat({ ticket, covered, behind, reading, onSeen, finding
 
   /** What to take a photo of: the message being answered, the open question, or what the team said last. */
   const newest = thread.shown.at(0);
-  const request = replyTo?.body || (onOpenAsk && openAsksInOrder(ticket.openAsks).at(0)?.title) || question?.body || (newest?.role === "staff" ? newest.body : undefined);
+  const request = replyTo?.body || (onOpenAsk && myAsksInOrder(ticket.openAsks).at(0)?.title) || question?.body || (newest?.role === "staff" ? newest.body : undefined);
   /** Where the focus goes once the camera has gone: with photos to Send, else to the button that opened it. */
   const afterCamera = useRef<string>(undefined);
   const closeCamera = (toSend: boolean) => {

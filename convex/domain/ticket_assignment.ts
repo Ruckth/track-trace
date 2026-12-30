@@ -2,6 +2,8 @@ import { notifyAssignee, passOnQuestions, passOnReplies } from "./staff_inbox";
 import { openForStaff } from "./shop_rewards";
 import { v } from "convex/values";
 import { requireCurrentVersion } from "../../shared/ticket-state";
+import { todayKeys } from "../../shared/ticket-queue";
+import { countLoad } from "./staff_load";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { keyNameReader } from "./key_audit";
@@ -44,7 +46,9 @@ export async function assignManually(ctx: MutationCtx & { session: Doc<"sessionA
   await ctx.db.patch(ticket._id, {
     assignment: after, assigneeStaffId: input.assignee, version, updatedAt: now,
     ...(assigneeChanged ? { assigneeEventId: input.assignee === undefined ? undefined : eventId } : {}),
+    ...todayKeys({ ...ticket, assigneeStaffId: input.assignee, updatedAt: now }),
   });
+  await countLoad(ctx, ticket, { ...ticket, assigneeStaffId: input.assignee });
   if (assigneeChanged) await passOnQuestions(ctx, ticket._id);
   if (input.assignee && assigneeChanged) {
     await notifyAssignee(ctx, ticket, input.assignee, eventId);
@@ -88,7 +92,9 @@ export const undoAssign = mutationOperation({
     // The earlier assignee gets their own interval back: nothing they already heard is sent again.
     await ctx.db.patch(ticket._id, {
       assignment: event.before, assigneeStaffId: event.before?.assignee, assigneeEventId: event.previousAssigneeEventId, version, updatedAt: now,
+      ...todayKeys({ ...ticket, assigneeStaffId: event.before?.assignee, updatedAt: now }),
     });
+    await countLoad(ctx, ticket, { ...ticket, assigneeStaffId: event.before?.assignee });
     if (event.before?.assignee !== ticket.assigneeStaffId) {
       await passOnReplies(ctx, ticket._id, event.createdAt);
       await passOnQuestions(ctx, ticket._id);

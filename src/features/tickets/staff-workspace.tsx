@@ -10,7 +10,7 @@ import { useRoutingCopy } from "@/features/routing/routing-copy";
 import { ShopChip, ShopDialog } from "@/features/shop/shop-entry";
 import { defaultStaffView, isPhone } from "@/app/workspace-plan";
 import { NoProjects, useCurrentProject } from "@/components/project-controls";
-import { NewProjectDialog, ProjectMembersDialog } from "@/components/project-dialogs";
+import { NewProjectDialog } from "@/components/project-dialogs";
 import { preloadStaffBoard, TicketExplorer, TicketFilterFields, useTicketFilterRules } from "@/components/ticket-explorer";
 import { TicketFilterPopover } from "@/components/ticket-filter-popover";
 import { statuses } from "@/components/ticket-status";
@@ -31,7 +31,13 @@ import type { TicketStatus } from "@/lib/types";
 import { localizeError, useI18n } from "@/lib/i18n";
 import { TicketSearchInput } from "./ticket-search-input";
 import { queueNeighbors } from "@/lib/staff-ticket-queue";
-import { useStaffTickets, useTicketCapabilities, useTicketTags, useWorkspaceTicket } from "./adapter";
+import { useTicketCapabilities, useTicketTags, useWorkspaceTicket } from "./adapter";
+import { useArrivals, useStaffNames } from "./adapters/staff";
+import { lazyWithPreload } from "@/lib/lazy-with-preload";
+import { MAX_TICKED } from "@/components/ticket-tick";
+import type { ExplorerSort } from "@/lib/ticket-explorer";
+import type { ListSort } from "./list-reads";
+import { useStaffTickets } from "./lane-adapter";
 import { SubmitTicket } from "./staff-composer";
 import { StaffTicketDialog } from "./staff-ticket-dialog";
 import { preloadTicketDetail } from "./ticket-detail-panel";
@@ -45,9 +51,10 @@ import { focusQuietly, ticketTrigger, watchRow } from "./list-focus";
 import { useHeldReplies } from "./reply-drafts";
 import { finishHeldActions } from "@/lib/held-action";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
-import { useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
+import { closedTicket, useWorkspaceNavigation, type ListView } from "./use-workspace-navigation";
 import { StaffViewSwitcher, StaffWorkspaceNavigation, type ProjectTool } from "./staff-workspace-navigation";
 import { useTicketStatusMoves } from "./use-ticket-status-moves";
+import { useHasVersions } from "@/features/news/adapters/convex";
 import { clearClosingDrafts, preloadCloseSheet, useCloseSheet } from "./use-close-sheet";
 import { useReadLineChat } from "./adapters/closing";
 import type { Closing } from "../../../shared/ticket-closing";
@@ -56,16 +63,40 @@ import { clearSavedSearches } from "./saved-searches";
 import { cn } from "@/lib/utils";
 
 const StaffReports = lazy(() => import("@/features/reports/staff-reports").then(module => ({ default: module.StaffReports })));
+const NewsPage = lazy(() => import("@/features/news/news-page").then(module => ({ default: module.NewsPage })));
+const ReadyAnswersDialog = lazy(() => import("@/features/line/ready-answers-dialog").then(module => ({ default: module.ReadyAnswersDialog })));
 const LineSettings = lazy(() => import("@/features/line/line-settings").then(module => ({ default: module.LineSettings })));
 const ConnectT3Code = lazy(() => import("@/features/t3/connect-t3-code").then(module => ({ default: module.ConnectT3Code })));
 const RoutingWorkspace = lazy(() => import("@/features/routing/routing-workspace").then(module => ({ default: module.RoutingWorkspace })));
 const StaffHealth = lazy(() => import("@/features/operations/staff-health").then(module => ({ default: module.StaffHealth })));
+const TodayView = lazyWithPreload(() => import("./today-view").then(module => module.TodayView));
+const TickBar = lazy(() => import("./tick-bar").then(module => ({ default: module.TickBar })));
 const FileDrop = lazy(() => import("./file-drop").then(module => ({ default: module.FileDrop })));
 const PageViewer = lazy(() => import("@/features/pages/page-viewer").then(module => ({ default: module.PageViewer })));
+const KindFilterField = lazy(() => import("@/features/quotes/staff-list").then(module => ({ default: module.KindFilterField })));
+const Customers = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomersDialog })));
+const CustomerFilter = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerFilter })));
+const CustomerInList = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.CustomerInList })));
 const TeamAdministration = lazy(() => import("@/components/account-dialogs").then(module => ({ default: module.TeamAdministration })));
 
 type TicketId = Id<"tickets">;
 const emptyTickets: TicketSummary[] = [];
+
+/** How the Table's sorting reads on the server. Title, status and tags have no index there. */
+function tableOrder({ field, direction }: ExplorerSort): ListSort {
+  const reverse = direction === "asc" ? { reverse: true } : {};
+  return field === "urgencyScore" ? { sort: "queue", ...reverse } : field === "updatedAt" ? { sort: "updated", ...reverse }
+    : field === "createdAt" || field === "ticketNumber" ? { sort: "number", ...reverse } : { sort: "number" };
+}
+
+/** Anybody of the staff, to list what they have. It asks for the names only while the filters are open. */
+function PersonOptions({ chosen }: { chosen?: string }) {
+  const staffCopy = useStaffCopy(), people = useStaffNames();
+  // Somebody who is no longer active can still hold Tickets, and Today's team leads to them.
+  const gone = people && chosen && chosen !== "mine" && chosen !== "unassigned" && !people.some(person => !person.me && person.staffId === chosen);
+  return <>{people?.filter(person => !person.me).map(person => <option key={person.staffId} value={person.staffId}>{person.name}</option>)}
+    {gone && <option value={chosen}>{staffCopy.otherPerson}</option>}</>;
+}
 
 // Mount the full tag subscription with the open panel, including its portal lifetime.
 function StaffFilterFields(props: ComponentProps<typeof TicketFilterFields>) {
@@ -117,6 +148,9 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const requestT3Proof = useT3Proof();
   const t3Available = useConnectionsAvailable();
   const [tool, setTool] = useState<ProjectTool | null>(null);
+  // The customer whose page opens instead of their list.
+  const [shownCustomer, setShownCustomer] = useState<string>();
+  const showCustomer = (id?: string) => { setShownCustomer(id); setTool("members"); };
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [restoring, setRestoring] = useState<Set<string>>(() => new Set());
   const inFlight = useRef(new Set<string>());
@@ -125,6 +159,7 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const { ask, prompt: resolvePrompt } = useConfirm();
   const closeSheet = useCloseSheet();
   const readLineChat = useReadLineChat();
+  const hasVersions = useHasVersions(project?._id);
   /** Sends a reply that has to go first, then returns the Ticket as that left it. Throws when either did not work. */
   async function afterHeldReply<Shown extends Pick<TicketSummary, "_id" | "projectId" | "version">>(shown: Shown, closing: boolean) {
     const version = await heldReplies.sendBefore(shown._id, shown.version, closing);
@@ -135,7 +170,14 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     return { ...shown, ...fresh, version };
   }
   /** Every way to resolve a Ticket passes here, so work that is left is never closed by accident. */
-  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+  async function moveItem(shown: Parameters<typeof moves.moveItem>[0] & Pick<TicketSummary, "status" | "steps" | "needs"> & { hasCustomerOwner?: boolean; lineLinked?: boolean }, status: TicketStatus) {
+    const { needs } = shown;
+    if (status === "in_progress" && needs && shown.status !== "done" && shown.status !== "in_progress") {
+      const reference = formatTicketNumber(shown.ticketNumber, shown.projectKey);
+      void import("@/features/quotes/staff-list").then(module => module.startBlocked(reference, needs, language,
+        nav.ticket === shown._id ? {} : { open: () => onSelect(shown._id) }));
+      return null;
+    }
     let item: typeof shown;
     const live = currentNotices();
     // The reply may ask something, and a resolved Ticket takes none.
@@ -153,17 +195,19 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     // has to be asked about, so no other resolve waits. When the question fails, ask the person.
     const seenOutside = status === "done" && (item.hasCustomerOwner === true
       || item.lineLinked === true && lineEnabled && Boolean(await readLineChat(item._id).catch(() => true)));
-    let closing: Closing | undefined;
+    let closing: Closing | undefined, fixedIn: string | undefined;
     // Another Project is open by now, and these questions are not about it.
-    if (seenOutside) {
-      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true }) : null;
+    // With nobody outside, a Project that names versions still asks which one.
+    const versionOnly = status === "done" && !seenOutside && hasVersions;
+    if (seenOutside || versionOnly) {
+      const answer = live() ? await closeSheet.ask({ ticketId: item._id, reference, unanswered, left, hasCustomer: item.hasCustomerOwner === true, versionOnly }) : null;
       if (!answer || !live()) return null;
-      closing = answer.closing;
+      ({ closing, fixedIn } = answer);
     } else if (status === "done" && (left > 0 || unanswered > 0) && (!live() || !await ask({
       title: unanswered ? staffCopy.unansweredTitle(unanswered) : stepCopy.leftTitle(left),
       description: unanswered ? [staffCopy.unansweredBody(reference), left > 0 && stepCopy.leftTitle(left)].filter(Boolean).join(" ") : stepCopy.leftHint(reference),
       confirmLabel: stepCopy.leftConfirm, confirmVariant: "default" }))) return null;
-    const version = await moves.moveItem(item, status, live, closing);
+    const version = await moves.moveItem(item, status, live, closing, fixedIn);
     if (version !== null && status === "done") closeSheet.resolved(item._id);
     return version;
   }
@@ -188,12 +232,15 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (next === "t3") onT3Settings?.(true);
     else if (next === "line") { setLateNotice(undefined); onLineSettings?.(true); }
     else if (next === "health") nav.setHealth(true);
+    else if (next === "members") showCustomer();
     else setTool(next);
   };
   const projectViews = useRef(new Map<string, ListView>());
+  // Somebody on Today stays there in another Project.
+  const otherProjectView = nav.listView === "today" ? "today" : defaultView;
   const chooseProject = (key: string) => {
     if (project) projectViews.current.set(project.key, nav.listView);
-    selectProject(key, projectViews.current.get(key) ?? defaultView);
+    selectProject(key, projectViews.current.get(key) ?? otherProjectView);
   };
   const focusSource = useRef<HTMLElement | null>(null);
   const returnPoint = useRef<{ project: string; id: TicketId; scroll: number } | null>(null);
@@ -241,24 +288,55 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
   const query = scopedQuery.trim();
   const filter = nav.filter;
   const showArchived = filter === "archive";
-  const listView = showArchived && nav.listView === "board" ? "table" : nav.listView;
+  // A search and the Archive are lists, also for somebody who came from Today.
+  const onToday = nav.listView === "today" && !query && !showArchived;
+  // The first screen of most staff: fetched while the workspace asks its first questions.
+  useState(() => { if (nav.listView === "today") void TodayView.preload(); });
+  const chosenView = (nav.listView === "today" ? defaultView : nav.listView) as Exclude<ListView, "today">;
+  const listView = showArchived && chosenView === "board" ? "table" : chosenView;
   const assignmentFilter = !showArchived && project ? nav.assignment : undefined;
-  const data = useStaffTickets(exactProject ? project._id : undefined, listView, filter, query, assignmentFilter);
+  const { customer } = nav;
+  // Another customer is another list, so an open Ticket closes. Today is about who has to act, not about one customer.
+  const chooseCustomer = (id?: string) => withSearch(() => {
+    void nav.change(search => ({ ...search, ...closedTicket, customer: id, lane: undefined, view: id && search.view === "today" ? undefined : search.view }));
+  });
+  const rules = useTicketFilterRules(project?._id ?? "");
+  const [laneSort, setLaneSort] = useState<LaneSort>("newest");
+  const [tableSort, setTableSort] = useState<ExplorerSort>({ field: "createdAt", direction: "desc" });
+  const data = useStaffTickets(exactProject ? project._id : undefined, onToday ? "today" : listView, filter, query, {
+    assignment: assignmentFilter, customer, rules: rules.condition,
+    order: listView === "table" ? tableOrder(tableSort) : listView === "board" && laneSort !== "urgency" ? { sort: "number" } : { sort: "queue" },
+  });
+  const [arrivalsAfter, setArrivalsAfter] = useState<number>();
+  const arrivals = useArrivals(exactProject ? project._id : undefined, arrivalsAfter);
   const listed = Boolean(project) && !data.loading;
+  // Ticked Tickets belong to the list they were ticked in.
+  const tickScope = `${project?.key}/${listView}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${query}/${JSON.stringify(rules.condition ?? null)}`;
+  const [ticking, setTicking] = useState<{ scope: string; ticked: ReadonlyMap<string, TicketSummary> }>({ scope: tickScope, ticked: new Map() });
+  if (ticking.scope !== tickScope) setTicking({ scope: tickScope, ticked: new Map() });
+  const ticked = ticking.ticked;
+  const clearTicks = () => setTicking(last => ({ ...last, ticked: new Map() }));
+  const toggleTick = useStableAction((item: TicketSummary) => setTicking(last => {
+    const next = new Map(last.ticked);
+    if (!next.delete(item._id) && next.size < MAX_TICKED) next.set(item._id, item);
+    return { ...last, ticked: next };
+  }));
+  const ticks = useMemo(() => showArchived || onToday || listView === "board" || nav.view === "focus" ? undefined : { ticked, toggle: toggleTick },
+    [showArchived, onToday, listView, nav.view, ticked, toggleTick]);
+  // The latest row of each, as somebody else may have changed it since it was ticked.
+  const tickedItems = () => [...ticked.values()].map(picked => data.items.find(row => row._id === picked._id) ?? picked);
   useEffect(() => {
     // What is on screen comes first: on a slow line a Ticket's code must not compete with
     // the board's, or with the file section of a New Ticket window that is already open.
     if (listed) void Promise.all([listView === "board" && preloadStaffBoard(), composer.open && preloadComposerFiles()]).then(preloadTicketDetail).then(preloadComposer).then(preloadCloseSheet);
   }, [listed, listView, composer.open]);
-  const [laneSort, setLaneSort] = useState<LaneSort>("newest");
   const laneSortSelect = <Select value={laneSort} onChange={event => setLaneSort(event.target.value === "urgency" ? "urgency" : "newest")}>
     <option value="newest">{staffCopy.sortNewest}</option><option value="urgency">{staffCopy.sortUrgency}</option>
   </Select>;
   const totals = data.totals ? openAndDone(data.totals) : null;
   const tags = useMemo(() => Array.from(new Map(data.items.flatMap(item => item.tags.map(tag => [tag._id, tag] as const))).values()), [data.items]);
-  const rules = useTicketFilterRules(project?._id ?? "");
-  // Archive has no status or assignment scope; its loaded rules and shortcut still apply.
-  const filterCount = rules.count + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
+  // Archive has no status or assignment scope; its customer, filter rules and shortcut still apply.
+  const filterCount = rules.count + Number(customer !== undefined) + (showArchived ? 0 : Number(filter !== nav.defaultFilter) + Number(nav.assignment !== undefined));
   const clearFilters = () => {
     rules.reset();
     withSearch(() => { void nav.resetFilters(); });
@@ -282,11 +360,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     if (selectedId && !snapshot.current.includes(selectedId) && order.includes(selectedId)) snapshot.current = order;
   }, [selectedId, order]);
   const { previous, next } = queueNeighbors(selectedId, order, snapshot.current);
-  const onSelect = (id: TicketId, section?: "media" | "reply") => {
+  const onSelect = (id: TicketId, section?: "media" | "reply", note?: string) => {
     focusSource.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     if (project) returnPoint.current = { project: project.key, id, scroll: window.scrollY };
     snapshot.current = currentOrder.current;
-    withSearch(() => { void nav.openTicket(id, section); });
+    withSearch(() => { void nav.openTicket(id, section, undefined, note); });
   };
   const focusFirst = (id: TicketId) => {
     snapshot.current = currentOrder.current;
@@ -359,22 +437,27 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
     composer.complete();
     if (draftProject && draftProject.key !== project?.key) {
       if (project) projectViews.current.set(project.key, nav.listView);
-      if (id) nav.openTicket(id, undefined, { key: draftProject.key, view: projectViews.current.get(draftProject.key) ?? defaultView });
+      if (id) nav.openTicket(id, undefined, { key: draftProject.key, view: projectViews.current.get(draftProject.key) ?? otherProjectView });
       else chooseProject(draftProject.key);
     } else if (id) onSelect(id);
   };
 
-  const inlineDetail = listView === "queue";
+  const firstSteps = <div className="flex flex-wrap justify-center gap-2">
+    {canCompose && <Button type="button" onClick={composer.show}>{composerLabel}</Button>}
+    {owner && <Button type="button" variant="outline" onClick={() => showCustomer()}>{staffCopy.inviteCustomer}</Button>}
+  </div>;
+
+  const inlineDetail = listView === "queue" && !onToday;
   const split = inlineDetail && Boolean(ticket);
   const single = nav.view === "focus" && split;
   const skipTarget = split && (!desktop || single) ? "staff-ticket-detail" : project ? "staff-results-heading" : "staff-ticket-results";
   const toolLoading = <Loading />;
-  const detail = <StaffTicketDialog ticket={selected} ticketId={ticket} onClose={nav.closeTicket} inline={inlineDetail} focusMode={nav.view === "focus"}
+  const detail = <StaffTicketDialog ticket={selected} onShowCustomer={showCustomer} ticketId={ticket} onClose={nav.closeTicket} inline={inlineDetail} focusMode={nav.view === "focus"}
     inResults={selectedId && !data.loading ? order.includes(selectedId) : undefined}
     onToggleFocus={nav.view === "focus" ? nav.leaveFocus : nav.enterFocus}
     statusRecovery={selectedId ? moves.recoveryFor(selectedId) : null} statusBusy={Boolean(selected && busy.has(selected._id))}
-    onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
-    initialSection={nav.section} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
+    onOpenTicket={nav.changeTicket} onPrevious={previous ? () => nav.changeTicket(previous) : undefined} onNext={next ? () => nav.changeTicket(next) : undefined}
+    initialSection={nav.section} note={nav.note} onMove={(_id, status) => { if (selected) void moveItem(selected, status); }} onArchive={archiveItem} onRestore={restoreItem}
     onOpenPage={nav.openPage} overlay={selected && nav.page && <Suspense fallback={null}>
       <PageViewer key={nav.page} ticket={selected} staff pageId={nav.page as Id<"ticketPages">} step={nav.step} back={staffCopy.backToTicket} onClose={nav.closePage} />
     </Suspense>} />;
@@ -416,11 +499,12 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
           project === undefined ? <Loading id="staff-ticket-results" tabIndex={-1} rows={4} className="outline-none focus-visible:ring-2 focus-visible:ring-ring" /> : <>
             <div className={`mb-2 flex-wrap items-center gap-x-3 gap-y-1 sm:mb-3 sm:gap-y-2 ${single ? "hidden" : split ? "hidden lg:flex" : "flex"}`}>
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 sm:block">
-                <h1 id="staff-results-heading" tabIndex={-1} className="text-lg font-semibold leading-tight tracking-tight sm:text-2xl">{showArchived ? t("archive") : nav.listView === "queue" ? t("queueTitle") : copy.results}</h1>
+                <h1 id="staff-results-heading" tabIndex={-1} className="text-lg font-semibold leading-tight tracking-tight sm:text-2xl">{showArchived ? t("archive") : onToday ? staffCopy.today : listView === "queue" ? t("queueTitle") : copy.results}</h1>
                 {!showArchived && totals && <p className={cn("text-xs tabular-nums text-muted-foreground sm:text-sm", listView === "board" && "max-sm:sr-only")}>
                   <span className="sr-only">{copy.results}: </span>{staffCopy.totals(totals.open, totals.done)}
                 </p>}
               </div>
+              {customer && <Suspense><CustomerInList projectId={project._id} value={customer} onOpen={() => showCustomer(customer)} onClear={() => chooseCustomer()} /></Suspense>}
               <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 lg:gap-1.5">
                 {/* Phones reach Archive from More › Show; the h1 names the open list and "Back" returns to it. */}
                 {showArchived ? <Button type="button" variant="outline" className="gap-1.5 px-2.5" onClick={() => showList(undefined)}>
@@ -429,9 +513,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                   <Archive aria-hidden />{staffCopy.showArchived}
                 </Button>}
                 {/* On a phone the order of the lanes is in the filter panel, so the Tickets start higher. */}
-                {listView === "board" && <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground max-sm:hidden">{staffCopy.sort}{laneSortSelect}</label>}
-                {!single && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
+                {listView === "board" && !onToday && <label className="flex items-center gap-1.5 whitespace-nowrap text-xs font-medium text-muted-foreground max-sm:hidden">{staffCopy.sort}{laneSortSelect}</label>}
+                {!single && !onToday && (!split || desktop) && <TicketFilterPopover key={project._id} activeCount={filterCount} onClear={clearFilters}>
                   <StaffFilterFields rules={rules} tags={tags}>
+                    <Suspense fallback={<div className="h-14" />}><CustomerFilter projectId={project._id} value={customer} onChange={chooseCustomer} /></Suspense>
+                    <Suspense fallback={<div className="h-14" />}><KindFilterField value={rules.kind} onChange={rules.setKind} /></Suspense>
                     {!showArchived && <>
                       {listView === "board" && <Field className="sm:hidden" label={staffCopy.sort}>{laneSortSelect}</Field>}
                       <Field label={t("ticketStatus")}>
@@ -446,33 +532,39 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
                       <Field label={routingCopy.assignment}>
                         <Select value={nav.assignment ?? ""} onChange={event => {
                           const scope = event.target.value;
-                          withSearch(() => { void nav.setAssignment(scope === "mine" || scope === "unassigned" ? scope : undefined); });
+                          withSearch(() => { void nav.setAssignment(scope || undefined); });
                         }}>
                           <option value="">{routingCopy.all}</option><option value="mine">{routingCopy.mine}</option>
                           <option value="unassigned">{routingCopy.unassigned}</option>
+                          <PersonOptions chosen={nav.assignment} />
                         </Select>
                       </Field>
                     </>}
                   </StaffFilterFields>
                 </TicketFilterPopover>}
-                <StaffViewSwitcher archived={showArchived} view={listView} onSelect={view => withSearch(() => { void nav.setView(view); })} />
+                <StaffViewSwitcher archived={showArchived} view={onToday ? "today" : listView} onSelect={view => withSearch(() => { void nav.setView(view); })} />
               </div>
             </div>
             <div id="staff-ticket-results" data-dialog-return-focus tabIndex={-1} className={split && !single ? "lg:grid lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] lg:gap-4 lg:[&>*+*]:border-s lg:[&>*+*]:ps-5" : undefined}>
               <div className={single ? "hidden" : split ? "hidden lg:block" : "min-w-0"}>
-            {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : <TicketExplorer
+            {data.invalidSearch ? <Notice>{t("searchLimit")}</Notice> : onToday ? <TodayView fallback={toolLoading} key={project._id} projectId={project._id} busy={busy}
+              onSelect={selectFromList} onMove={moveFromList} onOrder={orderChanged} empty={data.noTickets && firstSteps} onPerson={assignment => {
+              rules.reset();
+              // The Queue of what that person has open, with nothing else narrowing it.
+              withSearch(() => { void nav.change(search => ({ ...search, ...closedTicket,
+                view: "queue", assignment, filter: undefined, customer: undefined, archived: undefined, lane: undefined })); });
+            }} /> : <TicketExplorer
               key={project._id} projectId={project._id} items={showArchived ? emptyTickets : data.items} archivedItems={showArchived ? data.items : emptyTickets}
               tags={tags} search={query} showArchived={showArchived} filters={rules}
               totals={data.totals ?? {}} pages={data.lanes} loading={data.loading}
               searchHasMore={data.searchHasMore} archiveSearchHasMore={data.searchHasMore}
               onSelect={selectFromList} onMove={moveFromList} onRestore={restoreFromList}
-              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}`, onOrder: orderChanged,
-                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, busy,
+              workspace={{ view: nav.view === "focus" && inlineDetail ? "focus" : listView, lane: nav.lane, laneSort, onLaneChange: lane => withSearch(() => { void nav.setLane(lane); }), ticketOpen: Boolean(ticket), visibleStatuses: data.visibleStatuses, selectedId: selectedId, orderKey: `${project.key}/${filter}/${assignmentFilter ?? ""}/${customer ?? ""}/${rules.kind ?? ""}`, onOrder: orderChanged,
+                onFocusFirst: focusFirst, hasMore: data.hasMore, loadingMore: data.loadingMore, loadMore: data.loadMore, stopped: data.stopped, need: data.need, busy,
                 filterCount, onClearFilters: leaveEmpty(clearFilters), onClearSearch: leaveEmpty(clearSearch), noTickets: data.noTickets,
-                firstSteps: <div className="flex flex-wrap justify-center gap-2">
-                  {canCompose && <Button type="button" onClick={composer.show}>{composerLabel}</Button>}
-                  {owner && <Button type="button" variant="outline" onClick={() => setTool("members")}>{staffCopy.inviteCustomer}</Button>}
-                </div> }} />}
+                arrivals, onArrivalsAfter: setArrivalsAfter, sort: tableSort, onSort: setTableSort, ticks,
+                firstSteps }} />}
+                {ticks && ticked.size > 0 && <Suspense><TickBar items={tickedItems()} lineEnabled={lineEnabled} hasVersions={hasVersions} closeSheet={closeSheet} ask={ask} prepare={afterHeldReply} onClear={clearTicks} /></Suspense>}
               </div>
               {inlineDetail && <div className="min-w-0 space-y-2">
                 {detail}
@@ -510,8 +602,11 @@ export function StaffWorkspace({ viewer, onLogout, t3Settings = false, onT3Setti
       </Suspense>}
     </Dialog>}
     {owner && legacyToolsEnabled && <NewProjectDialog open={tool === "project"} onOpenChange={() => setTool(null)} onCreated={chooseProject} />}
+    {tool === "answers" && project && <Suspense><ReadyAnswersDialog project={project} close={() => setTool(null)} /></Suspense>}
     {tool === "reports" && project && <Suspense><StaffReports project={project} close={() => setTool(null)} /></Suspense>}
-    {tool === "members" && project && <ProjectMembersDialog project={project} owner={owner} open onOpenChange={() => setTool(null)} />}
+    {tool === "news" && project && <Suspense><NewsPage project={project} close={() => setTool(null)} /></Suspense>}
+    {tool === "members" && project && <Suspense><Customers project={project} owner={owner} first={shownCustomer} close={() => setTool(null)}
+      showTickets={id => { setTool(null); chooseCustomer(id); }} openTicket={id => { setTool(null); onSelect(id); }} /></Suspense>}
     {owner && tool === "team" && <Dialog open onOpenChange={() => setTool(null)} title={t("teamTitle")} description={t("teamDescription")}>
       <Suspense fallback={toolLoading}><TeamAdministration ownerStaffId={viewer.staffId} /></Suspense>
     </Dialog>}

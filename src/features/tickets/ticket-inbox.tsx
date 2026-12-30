@@ -7,12 +7,17 @@ import { Loading } from "@/components/ui/loading";
 import { useI18n } from "@/lib/i18n";
 import { lazyWithPreload } from "@/lib/lazy-with-preload";
 import { useStaffQuestionCopy } from "@/features/questions/staff-question-copy";
-import { useStaffUnread } from "./adapters/inbox";
+import { usePushRenew, useStaffUnread } from "./adapters/inbox";
 
-export type InboxProps = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply") => void; /** Without a notice: the LINE page, where the suggestions wait. */
+export type InboxProps = { projectId: Id<"projects">; projectKey: string; openTicket: (id: Id<"tickets">, section?: "reply", note?: string) => void; /** Without a notice: the LINE page, where the suggestions wait. */
   openNotice: (id?: string) => void; openReports: () => void };
 
 const InboxItems = lazyWithPreload(() => import("./ticket-inbox-items").then(module => module.InboxItems));
+
+// Loads beside the workspace: it takes taps on a notification in this tab, and says who is at this browser now.
+// Outside the component: the React Compiler cannot read an import inside one.
+const pushDevice = () => import("./push-device");
+const keepPushDevice = (renew: (endpoint: string) => Promise<unknown>) => void pushDevice().then(push => push.keepDevice(renew)).catch(() => undefined);
 
 /** The staff inbox: one row per Ticket, with the number of unread ones on its button. */
 export function TicketInbox(props: InboxProps) {
@@ -20,7 +25,9 @@ export function TicketInbox(props: InboxProps) {
   const [open, setOpen] = useState(false);
   // Something new is likely to be opened next.
   useEffect(() => { if (unread) void InboxItems.preload(); }, [unread]);
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const renew = usePushRenew();
+  useEffect(() => keepPushDevice(endpoint => renew({ endpoint, language })), [renew, language]);
   const copy = useStaffQuestionCopy();
   const name = unread ? `${t("ticketInbox")}, ${copy.unreadCount(unread)}` : t("ticketInbox");
   return <>

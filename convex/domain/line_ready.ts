@@ -10,6 +10,7 @@ import type { LineChoice } from "../../shared/line-choice";
 import { lineTexts, namesMoney, readyMessage, textMessage, type LineTap } from "../../shared/line-messages";
 import { MAX_REPLY_LENGTH } from "../../shared/reply-text";
 import { sha256Hex } from "../../shared/ticket-pages";
+import { customerActor } from "../authz";
 import { currentAssistantOptIn } from "./line";
 import { maskTags } from "./line_ai_intake";
 import { issueOf, queueDelivery, talkingChat } from "./line_compose";
@@ -18,7 +19,7 @@ import { lineSession, teamSender } from "./line_people";
 import { answerPage } from "./line_ready_page";
 import { sentAbout } from "./line_sent";
 import {
-  addWords, chatOwner, firstWords, handOver, issueNamed, keepReply, note, openChatIssue, readAs, saidEnough, startOf, type CannotOpen, type Said, type Talking,
+  addWords, chatOwner, firstWords, handOver, issueNamed, keepReply, mayAct, note, openChatIssue, readAs, saidEnough, startOf, type CannotOpen, type Said, type Talking,
 } from "./line_talk";
 import { openedMessage } from "./line_work";
 import { notifyQuestionNudge } from "./staff_inbox";
@@ -79,7 +80,7 @@ export async function askTeam(ctx: MutationCtx, talking: Talking, row: Asked, ch
   const id = await ctx.db.insert("lineQuestions", {
     chatId: chat._id, joinedAt: chat.joinedAt, projectId: project._id, ...(ticket ? { ticketId: ticket._id } : {}),
     messageId: row.messageId, text: row.text, intakeId: row._id, same, senderDigest: row.senderDigest, ...(person ? { personId: person._id } : {}),
-    ...(owner ? { ownerCustomerId: owner._id } : {}), ...(answerId ? { answerId } : {}), state: "waiting", createdAt: now, expiresAt,
+    ...(chat.businessId ? { businessId: chat.businessId } : {}), ...(owner ? { ownerCustomerId: owner._id } : {}), ...(answerId ? { answerId } : {}), state: "waiting", createdAt: now, expiresAt,
   });
   await ask(ctx, id, project._id, ticket, expiresAt);
   if (!await saidEnough(ctx, chat)) {
@@ -99,11 +100,15 @@ export async function heldBack(ctx: Reader, question: Question): Promise<{ why: 
   if (!talking || talking.chat.joinedAt !== question.joinedAt) return { why: "chat" };
   const { chat, bot, project } = talking;
   if (chat.notify === "off" || !currentAssistantOptIn(chat, bot.assistantRevision ?? 0, project.inboxVisibilityVersion ?? 0)) return { why: "off" };
-  if ((await chatOwner(ctx, chat))?._id !== question.ownerCustomerId) return { why: "owner" };
+  if (!sameAsker(chat, await chatOwner(ctx, chat), question)) return { why: "owner" };
   if (!question.ticketId) return { talking };
   const ticket = await ctx.db.get(question.ticketId);
   return chatMaySee(chat, await chatLink(ctx, question.ticketId), ticket) ? { talking, ticket } : { why: "hidden" };
 }
+
+/** The chat still has the customer who asked. A question from before chats had one is known by its person only. */
+const sameAsker = (chat: Doc<"lineChats">, owner: Doc<"customers"> | undefined, question: Question) => owner?._id === question.ownerCustomerId
+  && (chat.businessId === question.businessId || question.businessId === undefined && owner !== undefined);
 
 const heldCodes = { chat: "LINE_QUESTION_CHAT", off: "LINE_QUESTION_OFF", owner: "LINE_QUESTION_OWNER", hidden: "LINE_QUESTION_HIDDEN" } as const;
 
@@ -219,16 +224,16 @@ export async function readyTap(
   if (question.text === undefined) return say(texts.writeItAgain);
   await ctx.db.patch(question._id, { stuck: true });
   const owner = await chatOwner(ctx, chat), body = startOf(texts.stuckAfter(question.text), MAX_REPLY_LENGTH);
-  const theirs = owner && owner._id === question.ownerCustomerId ? owner : undefined;
+  const theirs = owner && sameAsker(chat, owner, question) ? owner : undefined;
   // They are the words of whoever asked, whoever taps; asked by our own team, they are the tapping customer's.
   // A name is looked up only for the one who did both.
   const digest = await teamSender(ctx, chat, question.senderDigest) ? event.senderDigest ?? "unknown" : question.senderDigest;
   const tapper = (personId: Id<"linePeople">) => event.senderDigest === digest ? personId : undefined;
   let warning: CannotOpen | undefined;
-  if (ticket && theirs && ticket.ownerCustomerId === theirs._id) {
+  if (ticket && mayAct(theirs, ticket)) {
     if (ticket.status !== "done") {
       const { person, session } = await lineSession(ctx, chat, theirs, digest);
-      await addWords({ ...ctx, actor: { role: "customer", customerId: theirs._id }, session }, ticket._id, body, `line:${event._id}`);
+      await addWords({ ...ctx, actor: customerActor(theirs), session }, ticket._id, body, `line:${event._id}`);
       return say(texts.stuckTold, tapper(person._id));
     }
     // A fixed issue is opened again only on a yes, which this asks for. Nobody may tap it, so the team has the question too.
@@ -253,7 +258,7 @@ export async function readyTap(
   // What the bot cannot put on an issue waits for staff as any such message does, naming the issue it was about.
   const choice = found ? readAs("again", issueOf(found).reference, null) : readAs("report", null, firstWords(question.text));
   if (!await handOver(ctx, question.intakeId, body, { warning, choice })) {
-    await ctx.db.patch(question._id, { again: true, answerId: undefined, ownerCustomerId: owner?._id });
+    await ctx.db.patch(question._id, { again: true, answerId: undefined, businessId: chat.businessId, ownerCustomerId: owner?._id });
     await bringBack(ctx, question);
   }
   return say(texts.stuckTold);

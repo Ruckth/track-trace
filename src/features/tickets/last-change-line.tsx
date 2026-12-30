@@ -41,7 +41,9 @@ export function LastChange({ ticket, returnFocus }: { ticket: Ticket; returnFocu
 export function useUndoableChange(ticket: Pick<Ticket, "_id" | "ticketNumber" | "projectKey">) {
   const { t } = useI18n();
   const copy = useStaffCopy();
-  return async function change<Done extends { version: number }>(kind: "assignment" | "withdrawn", write: () => Promise<Done | null>, undo: (done: Done) => Promise<unknown>) {
+  return async function change<Done extends { version: number }>(kind: "assignment" | "customer" | "withdrawn", write: () => Promise<Done | null>, undo: (done: Done) => Promise<unknown>,
+    /** Its own words for an Undo that was refused, and what to do instead. */
+    refused?: (error: unknown) => { text: string; action?: { label: string; onClick: () => void } } | undefined) {
     const live = currentNotices();
     const done = await write();
     if (!done || !live()) return;
@@ -49,7 +51,10 @@ export function useUndoableChange(ticket: Pick<Ticket, "_id" | "ticketNumber" | 
     const takeBack = async () => {
       forgetChange(ticket._id, done.version);
       try { await undo(done); }
-      catch (error) { if (live()) toast.error(`${reference} · ${localizeError(error, t)}`); }
+      catch (error) {
+        const { text, action } = refused?.(error) ?? { text: localizeError(error, t) };
+        if (live()) toast.error(`${reference} · ${text}`, action && { action, duration: UNDO_MS });
+      }
     };
     rememberChange(ticket._id, { kind, version: done.version, undo: takeBack });
     showNewest(toast, reference, copy.changed[kind], {

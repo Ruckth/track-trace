@@ -9,7 +9,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { CHAT_PICTURES, chatFile, chatPicturePath } from "../../shared/chat-picture";
 import type { ChatImage } from "../../shared/line-messages";
 import { admittedLineProject } from "./line";
-import { lineTalkEnabled, newsChat } from "./line_news";
+import { hasCustomer } from "../authz";
+import { chatLink, chatMaySee, lineTalkEnabled, newsChat } from "./line_news";
 import { mediaFilesHost, newMediaKey } from "./media_files";
 import { createMediaJob } from "./media_jobs";
 
@@ -26,7 +27,7 @@ export const ticketMayShow = (ticket: Doc<"tickets">) => ticket.lifecycle === "a
 
 /** The chat that hears of this Ticket's pages. Without a customer it hears the status only. */
 export const pageChat = async (ctx: Reader, ticket: Doc<"tickets">) =>
-  ticket.ownerCustomerId !== undefined && ticketMayShow(ticket) ? await newsChat(ctx, ticket) : null;
+  hasCustomer(ticket) && ticketMayShow(ticket) ? await newsChat(ctx, ticket) : null;
 
 /** The close lines of a Ticket that carry this photo. */
 export async function closingHas(ctx: Reader, ticketId: Id<"tickets">, mediaKey: string) {
@@ -36,8 +37,11 @@ export async function closingHas(ctx: Reader, ticketId: Id<"tickets">, mediaKey:
 
 /** Whether somebody's choice still stands. Asked at every look, so a take-back works at once. */
 async function stillChosen(ctx: QueryCtx | MutationCtx, copy: Copy) {
-  const ticket = await ctx.db.get(copy.ticketId);
+  const ticket = copy.ticketId && await ctx.db.get(copy.ticketId);
   if (!ticket || !ticketMayShow(ticket) || !await admittedLineProject(ctx, ticket.projectId)) return false;
+  // The group can get another customer while the Ticket stays where it is.
+  const link = await chatLink(ctx, ticket._id), chat = link && await ctx.db.get(link.chatId);
+  if (!chat || !chatMaySee(chat, link, ticket)) return false;
   if (copy.pageId) {
     const page = await ctx.db.get(copy.pageId);
     return !!page && page.ticketId === ticket._id && pageMayShow(page);
@@ -45,10 +49,17 @@ async function stillChosen(ctx: QueryCtx | MutationCtx, copy: Copy) {
   return ticket.media.some(file => file.key === copy.mediaKey) && await closingHas(ctx, ticket._id, copy.mediaKey!);
 }
 
+/** The app shows a news picture too, so it needs no LINE. */
+async function newsStillShown(ctx: QueryCtx, noticeId: Id<"lineNotices">) {
+  const notice = await ctx.db.get(noticeId);
+  return !!notice && notice.takenBackAt === undefined && !!await admittedLineProject(ctx, notice.projectId);
+}
+
 export async function mayOpenChatPicture(ctx: QueryCtx, name: string) {
-  if (!await lineTalkEnabled(ctx)) return false;
   const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
-  return copy?.state === "ready" && await stillChosen(ctx, copy);
+  if (copy?.state !== "ready") return false;
+  if (copy.noticeId) return await newsStillShown(ctx, copy.noticeId);
+  return await lineTalkEnabled(ctx) && await stillChosen(ctx, copy);
 }
 
 const inState = (ctx: Reader, state: "writing" | "ready") => ({
@@ -67,8 +78,8 @@ export async function photoCopy(ctx: Reader, ticketId: Id<"tickets">, mediaKey: 
   return rows.find(row => row.mediaKey === mediaKey);
 }
 
-export async function reserveCopy(ctx: MutationCtx, input: Pick<Copy, "ticketId" | "order" | "width" | "height">
-  & Partial<Pick<Copy, "pageId" | "mediaKey" | "thumb" | "expiresAt">>) {
+export async function reserveCopy(ctx: MutationCtx, input: Pick<Copy, "order" | "width" | "height">
+  & Partial<Pick<Copy, "ticketId" | "pageId" | "mediaKey" | "thumb" | "expiresAt">>) {
   const name = newMediaKey(), now = Date.now();
   // A file that never arrives is cleared away too.
   await ctx.db.insert("chatPictures", { expiresAt: now + UNUSED_COPY_MS, ...input, name, state: "writing", createdAt: now });
@@ -80,7 +91,8 @@ export async function keepCopy(ctx: MutationCtx, name: string) {
   const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
   if (copy?.state !== "writing") return false;
   // A page's pictures stay while the page does; a photo stays once a close uses it.
-  const used = copy.pageId !== undefined || await closingHas(ctx, copy.ticketId, copy.mediaKey!);
+  // A news picture has no Ticket: the notice keeps it once it is written.
+  const used = copy.pageId !== undefined || copy.ticketId !== undefined && await closingHas(ctx, copy.ticketId, copy.mediaKey!);
   await ctx.db.patch(copy._id, { state: "ready", ...(used ? { expiresAt: undefined } : {}) });
   return true;
 }
@@ -115,6 +127,14 @@ export async function forgetCopy(ctx: MutationCtx, name: string) {
   const copy = await ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
   if (copy?.state === "gone") await ctx.db.delete(copy._id);
 }
+
+/** Where the app shows a news picture. LINE takes the same address only when it is https. */
+export function newsPictureUrl(name: string) {
+  const host = mediaFilesHost()?.url;
+  return host ? `${host}${chatPicturePath(name)}` : undefined;
+}
+
+export const copyNamed = (ctx: Reader, name: string) => ctx.db.query("chatPictures").withIndex("by_name", q => q.eq("name", name)).unique();
 
 /** LINE shows a picture only from an https address. Without one, messages go without pictures. */
 function openAddress() {

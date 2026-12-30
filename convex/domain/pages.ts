@@ -7,7 +7,7 @@
 import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
-import { actorFields, assertCanWriteTicket, type Actor } from "../authz";
+import { actorFields, assertCanWriteTicket, customerActor, type LiveActor } from "../authz";
 import { normalizeRequestId } from "../ticket_requests";
 import { formatTicketNumber, parseTicketReference } from "../../shared/ticket-numbers";
 import type { PageView } from "../../shared/page-pass";
@@ -19,7 +19,6 @@ import { askQuestionValidator } from "../ask_schema";
 import { ASK_LIMITS } from "../../shared/customer-asks";
 import { draftForPage, endPageAsk, pageAskFor, replacePageAsk, requireReplaceableAsk } from "./asks";
 import { ticketAsks } from "./ask_hooks";
-import { lineTalkEnabled } from "./line_news";
 import { takeBackPage } from "./chat_pictures";
 import { CHAT_PICTURES } from "../../shared/chat-picture";
 import { mutationOperation, queryOperation } from "./operation";
@@ -33,7 +32,7 @@ export const PAGE_SWEEP_LIMIT = 10;
 export const PAGE_WRITE_WINDOW_MS = 11 * 60 * 1000;
 
 type Ctx = QueryCtx | MutationCtx;
-type AnyActor = Actor<Id<"customers">>;
+type AnyActor = LiveActor;
 
 const manifestValidator = v.array(v.object({ path: v.string(), size: v.number(), sha256: v.string(), rasterType: v.optional(v.string()) }));
 const templateValidator = v.object({ name: v.string(), title: v.union(v.string(), v.object({ th: v.string(), en: v.string() })), preview: v.optional(v.string()), priced: v.optional(v.literal(true)), asks: v.optional(v.literal(true)), pictures: v.optional(v.array(v.string())) });
@@ -399,15 +398,38 @@ export const openPage = mutationOperation({
     const key = open?.key ?? makeShareKey();
     if (open) await ctx.db.patch(open._id, { expiresAt });
     else await ctx.db.insert("ticketPageViews", { ticketId: ticket._id, pageId: page._id, ...(staffId ? { staffId } : {}), ...(customerId ? { customerId } : {}), key, expiresAt });
-    // Staff can make a ready answer of a guide where a LINE bot serves the Project.
-    const answerable = !!staffId && page.template === "guide" && await lineTalkEnabled(ctx)
-      && !!await ctx.db.query("lineBots").withIndex("by_project", q => q.eq("projectId", ticket.projectId)).first();
+    // Staff can make a ready answer of a guide.
+    const answerable = !!staffId && page.template === "guide";
     return {
       url: await pageAddress(key, viewOf(page, true)), title: page.title ?? page.entryPath, template: page.template, version: page.publishedAt, askId: await pageAskFor(ctx, page),
       ...(answerable ? { answerable: true as const } : {}),
     };
   },
 });
+
+/**
+ * A framed address for a page that anyone with the link may open, for a reader who has no Ticket to open it
+ * through. All of them share one address, which a new call gives another hour.
+ */
+export async function openSharedPage(ctx: MutationCtx, page: Doc<"ticketPages">) {
+  if (page.audience !== undefined || !page.template || page.state !== "published" || !await hasLegacyAccess(ctx)) return null;
+  const now = Date.now(), expiresAt = now + VIEW_TTL_MS;
+  const rows = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", page._id).eq("staffId", undefined))
+    .filter(q => q.eq(q.field("anyone"), true)).take(10);
+  const [open] = rows.filter(view => view.expiresAt > now);
+  for (const view of rows) if (view !== open) await ctx.db.delete(view._id);
+  const key = open?.key ?? makeShareKey();
+  if (open) await ctx.db.patch(open._id, { expiresAt });
+  else await ctx.db.insert("ticketPageViews", { ticketId: page.ticketId, pageId: page._id, anyone: true, key, expiresAt });
+  return await pageAddress(key, viewOf(page, true));
+}
+
+/** Ends the framed addresses of a page that is shared by link no more, so that sharing it again does not revive one. */
+export async function endSharedViews(ctx: MutationCtx, pageId: Id<"ticketPages">) {
+  const rows = await ctx.db.query("ticketPageViews").withIndex("by_viewer", q => q.eq("pageId", pageId).eq("staffId", undefined))
+    .filter(q => q.eq(q.field("anyone"), true)).take(10);
+  for (const view of rows) await ctx.db.delete(view._id);
+}
 
 /** The published page behind a share link, or behind one person's own address, while its Ticket is active. */
 async function openedPage(ctx: QueryCtx, key: string) {
@@ -425,13 +447,14 @@ async function servedPage(ctx: QueryCtx, key: string) {
   // Access that ended since then ends here too.
   if (view.staffId && (await ctx.db.get(view.staffId))?.status !== "active") return null;
   const row = await ctx.db.get(view.pageId);
-  if (!row || view.customerId && !(pageVisible(row, "customer") && await ownsTicket(ctx, view.customerId, view.ticketId))) return null;
+  if (!row || view.anyone && row.audience !== undefined || view.customerId && !(pageVisible(row, "customer") && await ownsTicket(ctx, view.customerId, view.ticketId))) return null;
   return { row, framed: true };
 }
 
 /** The same rule as `readableTicket`, for a customer who is not signed in on this request. */
 async function ownsTicket(ctx: QueryCtx, customerId: Id<"customers">, ticketId: Id<"tickets">) {
-  return (await ctx.db.get(customerId))?.status === "active" && await readableTicket(ctx, { role: "customer", customerId }, ticketId) !== null;
+  const person = await ctx.db.get(customerId);
+  return person?.status === "active" && await readableTicket(ctx, customerActor(person), ticketId) !== null;
 }
 
 /** What an address shows. Only a personal address may be framed, by the app. */

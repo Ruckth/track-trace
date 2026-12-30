@@ -2,20 +2,33 @@ import type { Id } from "@convex/_generated/dataModel";
 import { workspaceStatuses, workspaceList } from "@/app/workspace-search";
 import { defaultStaffView, isCustomerPath, isWorkspacePath, workspaceAddress } from "@/app/workspace-plan";
 import { pickProject } from "@/lib/projects";
-import type { TicketAssignmentFilter } from "../../../shared/ticket-routing";
+import type { TicketCondition } from "../../../shared/ticket-queue";
+import type { TicketStatus } from "@/lib/types";
 
-/** What a staff list asks the server for. */
-export function staffListReads(view: string, filter: string, query: string, assignmentFilter?: TicketAssignmentFilter) {
+export type ListSort = { sort: "queue" | "number" | "updated"; reverse?: boolean };
+
+/** The `person` of the address as the server reads it. */
+export const personOf = (assignment: string | undefined) => assignment === "unassigned" ? "none" : assignment;
+
+/**
+ * What a staff list asks the server for: one list, or one for each column of the Board. Today asks for its own.
+ * The server sorts and filters all Tickets of the Project.
+ */
+export function staffListReads(view: string, filter: string, query: string, { assignment, customer, rules, order = { sort: "queue" } }: {
+  assignment?: string; customer?: string; rules?: TicketCondition; order?: ListSort;
+} = {}) {
   const archived = filter === "archive";
   const status = workspaceStatuses.find(value => value === filter);
-  // Active work spans four workflow states. Separate indexed lanes avoid
-  // scanning page after page of resolved Tickets to find actionable work.
-  const useLanes = !query && !archived && (view === "board" || filter === "active");
+  const useLanes = !query && !archived && view === "board";
   const visibleStatuses = workspaceStatuses.filter(lane => status ? lane === status : filter !== "active" || lane !== "done");
+  const lifecycle = archived ? "archived" as const : "active" as const;
+  const person = archived ? undefined : personOf(assignment);
+  const list = { lifecycle, customer, person, rules, ...order };
   return {
     status, useLanes, visibleStatuses, enabledLanes: useLanes ? visibleStatuses : [],
-    lifecycle: archived ? "archived" as const : "active" as const,
-    showTotals: view === "board" && !query && !archived && !assignmentFilter,
+    lifecycle, person, list: { ...list, status, ...(filter === "active" ? { open: true } : {}) },
+    lane: (status: TicketStatus) => ({ ...list, status }),
+    showTotals: view === "board" && !query && !archived && !person && !customer && !rules,
   };
 }
 
@@ -47,11 +60,11 @@ export function firstReads(pathname: string, search: string, phone: boolean, pro
   // A Ticket belongs to the Project its link names. The workspace drops it when it has to open another one.
   const ticket = address.ticket && (!requested || requested === project.key) ? { projectId, ticket: address.ticket } : null;
   if (isCustomerPath(pathname)) {
-    return { projectId, ticket, ask: ticket ? address.ask : undefined, showTotals: false, lists: CUSTOMER_GROUPS.map(group => customerQueuePageArgs(projectId, group)).filter(args => args !== "skip") };
+    return { projectId, ticket, ask: ticket ? address.ask : undefined, showTotals: false, staffLists: [], lists: CUSTOMER_GROUPS.map(group => customerQueuePageArgs(projectId, group)).filter(args => args !== "skip") };
   }
   const { listView, filter } = workspaceList("staff", address, defaultStaffView(phone));
-  const { lifecycle, status, useLanes, enabledLanes, showTotals } = staffListReads(listView, filter, address.q ?? "", address.assignment);
-  const assignmentFilter = lifecycle === "archived" ? undefined : address.assignment;
-  const statuses = address.q ? [] : useLanes ? enabledLanes : [status];
-  return { projectId, ticket, ask: undefined, showTotals, lists: statuses.map(status => ({ projectId, lifecycle, status, assignmentFilter })) };
+  const reads = staffListReads(listView, filter, address.q ?? "", { assignment: address.assignment, customer: address.customer,
+    order: listView === "queue" ? { sort: "queue" } : { sort: "number" } });
+  const lists = address.q || listView === "today" ? [] : reads.useLanes ? reads.enabledLanes.map(reads.lane) : [reads.list];
+  return { projectId, ticket, ask: undefined, today: listView === "today" && !address.q && filter === "active", showTotals: reads.showTotals, staffLists: lists.map(list => ({ projectId, ...list })), lists: [] };
 }

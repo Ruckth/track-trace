@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
 import { modules } from "./modules";
+import { ticketSearchFields } from "../../shared/search-pieces";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -15,7 +16,7 @@ test("active search finds and ranks eligible Tickets before applying the result 
   const search = "lanefixture";
   const row = {
     projectId: scope.projectId, projectKey: seed.projects[0].key, title: search, description: "",
-    searchText: search, media: [], annotations: [], version: 0, lifecycle: "active" as const,
+    ...ticketSearchFields({ title: search, description: "" }), media: [], annotations: [], version: 0, lifecycle: "active" as const,
     origin: "staff" as const, createdAt: 1, updatedAt: 1,
   };
   await t.run(async ctx => {

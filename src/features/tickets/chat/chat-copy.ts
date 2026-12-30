@@ -4,8 +4,8 @@ import { useCopy } from "@/lib/i18n";
 const en = {
   today: "Today", yesterday: "Yesterday", newLine: "New",
   copy: "Copy", copied: "Copied", readMore: "Read more", sent: "Sent",
-  teamStarted: "The team started", teamFixed: "The team fixed it",
-  youNotFixed: "You said it is not fixed yet", youFixed: "You said it is fixed",
+  teamStarted: "The team started", teamFixed: "The team fixed it", teamClosed: "The team closed it",
+  toldNotFixed: "Not fixed yet. The team knows", toldFixed: "Confirmed as fixed",
   customerNotFixed: "The customer said it is not fixed yet", customerFixed: "The customer said it is fixed",
   newest: "Newest", newMessages: (n: number) => n === 1 ? "1 new message" : `${n} new messages`, backThere: "Back to where you were",
   file: (video: boolean, n: number, all: number) => `${video ? "Video" : "Photo"}${all > 1 ? ` ${n} of ${all}` : ""}`,
@@ -30,8 +30,8 @@ export type ChatCopy = typeof en;
 const th: ChatCopy = {
   today: "วันนี้", yesterday: "เมื่อวาน", newLine: "ใหม่",
   copy: "คัดลอก", copied: "คัดลอกแล้ว", readMore: "อ่านต่อ", sent: "ส่งแล้ว",
-  teamStarted: "ทีมเริ่มดูแลแล้ว", teamFixed: "ทีมแก้ไขแล้ว",
-  youNotFixed: "คุณบอกว่ายังใช้ไม่ได้", youFixed: "คุณบอกว่าใช้ได้แล้ว",
+  teamStarted: "ทีมเริ่มดูแลแล้ว", teamFixed: "ทีมแก้ไขแล้ว", teamClosed: "ทีมปิดเรื่องแล้ว",
+  toldNotFixed: "ยังใช้ไม่ได้ ทีมทราบแล้ว", toldFixed: "ยืนยันแล้วว่าใช้ได้",
   customerNotFixed: "ลูกค้าบอกว่ายังใช้ไม่ได้", customerFixed: "ลูกค้าบอกว่าใช้ได้แล้ว",
   newest: "ล่าสุด", newMessages: n => `ข้อความใหม่ ${n} ข้อความ`, backThere: "กลับไปที่เดิม",
   file: (video, n, all) => `${video ? "วิดีโอ" : "รูป"}${all > 1 ? `ที่ ${n} จาก ${all}` : ""}`,

@@ -6,6 +6,9 @@ import type { BrowserContextOptions, Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { TicketStatus } from "../../src/lib/types";
 import { staffCopy } from "../../src/lib/staff-copy";
+import { tickCopy } from "../../src/features/tickets/tick-copy";
+import { todayCopy } from "../../src/features/tickets/today-copy";
+import { explorerCopy } from "../../src/lib/explorer-copy";
 import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { expectAccessible } from "./a11y";
 import { answer, baseURL, convex, copy, open, seed, suiteBrowser, workflowTest as test } from "./harness";
@@ -301,6 +304,104 @@ test("empty lists name what was asked and offer the way out, and a new Project o
     await results.getByRole("button", { name: copy("en", "clearSearch"), exact: true }).tap();
     await until(page, ["Printer offline"]);
     assert.equal(await page.evaluate(() => document.activeElement?.id), "staff-results-heading");
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("Today shows what needs you and what the team has, and ticked Tickets change together with one Undo", async () => {
+  const { page, context, add, read, go, key, errors } = await workspace();
+  try {
+    await add("Printer is slow", 40);
+    await add("Till is on fire", 99);
+    // No view in the address: Today opens.
+    await page.goto(`${baseURL}/staff?project=${key}`, { waitUntil: "domcontentloaded", timeout: 30_000 });
+    await page.getByRole("heading", { level: 1, name: staffCopy.en.today }).waitFor({ timeout: 30_000 });
+    // While the Project has no intake team, what nobody has is everybody's.
+    const nobody = page.locator('[data-today-group="nobody"]');
+    await nobody.waitFor();
+    await until(page, ["Till is on fire", "Printer is slow"]);
+    await page.getByRole("button", { name: todayCopy.en.team, exact: true }).click();
+    await page.getByRole("list", { name: todayCopy.en.team, exact: true }).waitFor();
+    await until(page, ["Till is on fire", "Printer is slow"]);
+    assert.equal((await nobody.getByRole("heading").innerText()).replace(/\s+/g, " "), `${todayCopy.en.groups.nobody} 2`);
+    await expectAccessible(page, "Today for the team");
+    const people = page.getByRole("list", { name: todayCopy.en.team, exact: true });
+    // A row of the team opens that person's list, which holds as many as the row says.
+    const unowned = people.getByRole("button", { name: new RegExp(`^${todayCopy.en.nobody}`) });
+    assert.match(await unowned.innerText(), new RegExp(todayCopy.en.openCount("2")));
+    await unowned.click();
+    await page.waitForURL(url => url.searchParams.get("view") === "queue" && url.searchParams.get("assignment") === "unassigned");
+    await until(page, ["Till is on fire", "Printer is slow"]);
+
+    await go("view=queue");
+    const first = await add("Scanner beeps", 30);
+    const tick = (title: string) => page.getByRole("listitem").filter({ has: page.getByText(title, { exact: true }) }).getByRole("checkbox");
+    await tick("Scanner beeps").check();
+    await tick("Till is on fire").check();
+    const bar = page.getByRole("group", { name: tickCopy.en.together, exact: true });
+    await bar.getByText(tickCopy.en.ticked(2), { exact: true }).waitFor();
+    await bar.getByRole("button", { name: tickCopy.en.status, exact: true }).waitFor();
+    await expectAccessible(page, "queue with ticked Tickets");
+    await bar.getByRole("button", { name: tickCopy.en.status, exact: true }).click();
+    await page.getByRole("menuitem", { name: copy("en", "inProgress"), exact: true }).click();
+    const toast = page.locator('[data-sonner-toast]:not([data-removed="true"])').filter({ hasText: tickCopy.en.changed(2) });
+    await toast.waitFor();
+    assert.equal((await read(first.id)).status, "in_progress");
+    assert.equal(await bar.count(), 0, "the ticks are cleared");
+    await toast.getByRole("button", { name: tickCopy.en.undo, exact: true }).click();
+    await page.getByText(tickCopy.en.undone, { exact: true }).waitFor();
+    assert.equal((await read(first.id)).status, "new");
+
+    // The Table ticks the same way.
+    await go("view=table");
+    await tick("Scanner beeps").or(page.getByRole("row").filter({ hasText: "Scanner beeps" }).getByRole("checkbox")).first().check();
+    await bar.getByRole("button", { name: tickCopy.en.clear, exact: true }).click();
+    assert.equal(await bar.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("Today announces a new urgent Ticket and Refresh order brings it up", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    for (const number of [1, 2, 3, 4, 5]) await add(`Waiting ${number}`, 40);
+    await go("view=today");
+    await page.getByRole("button", { name: todayCopy.en.team, exact: true }).click();
+    await until(page, ["Waiting 1", "Waiting 2", "Waiting 3", "Waiting 4", "Waiting 5"]);
+    const refresh = page.getByRole("button", { name: copy("en", "queueRefresh"), exact: true });
+    assert.equal(await refresh.count(), 0);
+    await add("Till is on fire", 99);
+    // It waits behind "Show all" until the order is refreshed, and says so.
+    await page.getByRole("status").filter({ hasText: staffCopy.en.newTickets(1) }).filter({ hasText: "Critical" }).waitFor();
+    await refresh.click();
+    await until(page, ["Till is on fire", "Waiting 1", "Waiting 2", "Waiting 3", "Waiting 4"]);
+    assert.equal(await refresh.count(), 0);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+test("the Table's Next skips no Ticket, and ticks do not outlive a filter", async () => {
+  const { page, context, add, go, errors } = await workspace();
+  try {
+    for (let number = 1; number <= 30; number++) await add(`Ticket ${String(number).padStart(2, "0")}`);
+    await go("view=table");
+    const rows = page.locator("#staff-ticket-results button[data-ticket-id]").filter({ visible: true });
+    const shown = (count: number) => page.waitForFunction(count => document.querySelectorAll("#staff-ticket-results button[data-ticket-id]").length === count, count);
+    await shown(25);
+    const seen = new Set(await rows.allInnerTexts());
+    await page.getByRole("button", { name: explorerCopy.en.next, exact: true }).click();
+    await shown(5);
+    for (const title of await rows.allInnerTexts()) seen.add(title);
+    assert.equal(seen.size, 30);
+
+    await page.getByRole("checkbox").first().check();
+    const bar = page.getByRole("group", { name: tickCopy.en.together, exact: true });
+    await bar.waitFor();
+    // Nothing here is urgent, so the filter leaves no row; nothing stays ticked behind it.
+    await page.getByRole("button", { name: new RegExp(`^${copy("en", "ticketFilters")}`) }).click();
+    await page.getByRole("button", { name: explorerCopy.en.highOrCritical, exact: true }).click();
+    await shown(0);
+    await bar.waitFor({ state: "detached" });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });

@@ -40,13 +40,15 @@ export function TicketActivityEntry({ event, label, tags, tagsLoading }: { event
     before && after && before.urgencyScore !== after.urgencyScore && `${copy.urgency} ${before.urgencyScore ?? copy.unscored} → ${after.urgencyScore ?? copy.unscored}`,
     before && after && before.plannedFor !== after.plannedFor && `${copy.readyDay} ${day(before.plannedFor)} → ${day(after.plannedFor)}`,
     event.reason,
+    event.customers && `${copy.customer} ${event.customers.before ?? copy.noDay} → ${event.customers.after ?? copy.noDay}`,
     event.action === "tags_changed" && (tagsLoading || tags) && `${copy.tags} ${tagsLoading ? t("syncing") : `${tagNames(before?.tagIds)} → ${tagNames(after?.tagIds)}`}`,
   ].filter(Boolean);
   // The old and the new value say by themselves what somebody did.
-  const plain = !label && values.length > 0 && ["status_changed", "urgency_changed", "planned_changed", "tags_changed"].includes(event.action);
+  const plain = !label && values.length > 0 && ["status_changed", "urgency_changed", "planned_changed", "tags_changed", "customer_changed"].includes(event.action);
   return <>
     <span className="font-medium text-foreground">
-      {[!plain && (label ?? (event.action === "archived" || event.action === "can_work" || event.action === "cannot_work" ? copy[event.action] : t(actionKeys[event.action]))), ...values].filter(Boolean).join(" · ")}
+      {[!plain && (label ?? (event.action === "archived" || event.action === "can_work" || event.action === "cannot_work"
+        || event.action === "customer_changed" || event.action === "customer_undone" ? copy[event.action] : t(actionKeys[event.action as keyof typeof actionKeys]))), ...values].filter(Boolean).join(" · ")}
     </span>
     {before && after && textChanges.length > 0 && <Disclosure title={copy.textChanges}>
       {textChanges.map(field => <div key={field} className="space-y-1 border-l pl-3">

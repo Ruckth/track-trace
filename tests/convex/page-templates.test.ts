@@ -368,10 +368,10 @@ test("a private address stops when the Ticket changes hands or its customer is t
   const owner = (await f.t.run(ctx => ctx.db.get(f.id)))!.ownerCustomerId!;
   const set = (change: object, id: Id<"tickets"> | Id<"customers"> = f.id) => f.t.run(ctx => ctx.db.patch(id as Id<"tickets">, change));
   expect((await f.ask(url)).status).toBe(200);
-  const other = (await f.t.run(ctx => ctx.db.query("customers").collect())).find(item => item._id !== owner)!._id;
-  await set({ ownerCustomerId: other });
+  const people = await f.t.run(ctx => ctx.db.query("customers").collect()), other = people.find(item => item._id !== owner)!;
+  await set({ ownerCustomerId: other._id, businessId: other.businessId });
   expect((await f.ask(url)).status).toBe(404);
-  await set({ ownerCustomerId: owner });
+  await set({ ownerCustomerId: owner, businessId: people.find(item => item._id === owner)!.businessId });
   expect((await f.ask(url)).status).toBe(200);
   await set({ status: "disabled" }, owner);
   expect((await f.ask(url)).status).toBe(404);

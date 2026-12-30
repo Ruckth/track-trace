@@ -630,6 +630,8 @@ test("phone staff Archive confirms the Ticket location and offers Back to Ticket
     const { ticket } = await convex.mutation(api.tickets.createTextTicket, {
       token, projectKey: "POS", title: `Phone archive ${crypto.randomUUID()}`, description: "", requestId: crypto.randomUUID(),
     });
+    // Urgent, so that it is on the first page of the queue.
+    await convex.mutation(api.tickets.updateUrgencyScore, { token, id: ticket._id, expectedVersion: ticket.version, urgencyScore: 100 });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseURL}/staff?project=POS&view=queue`);
     await page.getByRole("heading", { level: 1, name: copy("en", "queueTitle"), exact: true }).waitFor();
@@ -1325,6 +1327,8 @@ for (const [language, view] of [["en", "queue"], ["th", "table"]] as const) test
     const title = `Status focus ${language} ${crypto.randomUUID()}`;
     const { ticket } = await convex.mutation(api.tickets.createTextTicket, { token, projectKey: "POS", title, description: "", requestId: crypto.randomUUID() });
     const number = formatTicketNumber(ticket.ticketNumber, "POS");
+    // The queue shows the most urgent first and a new Ticket has waited least: without a score it is past the first page.
+    await convex.mutation(api.tickets.updateUrgencyScore, { token, id: ticket._id, expectedVersion: ticket.version, urgencyScore: 100 });
     if (view === "table") await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${baseURL}/staff?project=POS&view=${view}&ticket=${ticket._id}`);
     const detail = view === "queue"

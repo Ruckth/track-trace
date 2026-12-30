@@ -13,6 +13,7 @@ import { retireTicketPages } from "./domain/pages";
 import { forgetCopy, takeBackTicket } from "./domain/chat_pictures";
 import { CHAT_FILE } from "../shared/chat-picture";
 import { settlePurgedTicket } from "./domain/shop_rewards";
+import { dropEmptyShared } from "./domain/same_count";
 import { forgetInReports } from "./domain/customer_reports";
 import { hasLegacyAccess, mediaCleanupEnabled, activeDeploymentProject, requireLegacyAccess } from "./pilot_access";
 
@@ -151,6 +152,7 @@ export const advance = internalJobMutation({
       await settlePurgedTicket(ctx, ticket._id);
       await forgetInReports(ctx, ticket);
       await ctx.db.delete(ticket._id);
+      if (ticket.sharedId) await dropEmptyShared(ctx, ticket.sharedId);
       phase = "delete_events";
     } else if (phase === "delete_events") {
       const { ticketId } = job;
@@ -165,6 +167,7 @@ export const advance = internalJobMutation({
       const lineReplies = await ctx.db.query("lineAiReplies").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineNews = await ctx.db.query("lineNews").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const closings = await ctx.db.query("ticketClosings").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const versionFixes = await ctx.db.query("versionFixes").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineSent = await ctx.db.query("lineSent").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineReopens = await ctx.db.query("lineReopens").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineQuestions = await ctx.db.query("lineQuestions").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
@@ -182,7 +185,8 @@ export const advance = internalJobMutation({
       const lineFileCopies = await ctx.db.query("lineFileCopies").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineClosingDrafts = await ctx.db.query("lineClosingDrafts").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
       const lineWorkAsks = await ctx.db.query("lineWorkAsks").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
-      const batches = [events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, lineQuestions, agreements, closings, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks, lineFileCopies, lineWorkAsks, lineClosingDrafts];
+      const notes = await ctx.db.query("ticketNotes").withIndex("by_ticket", q => q.eq("ticketId", ticketId)).take(AUDIT_BATCH);
+      const batches = [notes, events, annotations, messages, assignments, suggestions, customerInbox, staffInbox, lineReplies, lineNews, lineSent, lineReopens, lineQuestions, agreements, closings, versionFixes, stepPlans, stepParts, stepLinks, stepEvents, pageViews, asks, lineFileCopies, lineWorkAsks, lineClosingDrafts];
       for (const row of [...questionSets, ...questionAnswers]) await ctx.db.delete(row._id);
       for (const row of batches.flat()) await ctx.db.delete(row._id);
       // Keep caller-scoped request IDs reserved while clearing every result and Ticket reference.

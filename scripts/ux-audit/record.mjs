@@ -30,7 +30,7 @@ const only = (process.env.AUDIT_CASES ?? "").split(",").filter(Boolean);
 const patience = Number(process.env.AUDIT_TIMEOUT_MS ?? 10_000);
 const ATTEMPTS = 3;
 /** The most activations a flow may need: [desktop, phone]. Raise one only when the flow really asks for more. */
-const budgets = { F1: [3, 3], F2: [13, 13], F3: [3, 3], F4: [6, 6], F5: [7, 7], F6: [11, 11], F7: [9, 11], F8: [16, 16], F9: [15, 16], F10: [6, 6] };
+const budgets = { F1: [3, 3], F2: [13, 13], F3: [3, 3], F4: [6, 6], F5: [7, 7], F6: [11, 11], F7: [9, 11], F8: [18, 18], F9: [15, 16], F10: [6, 6] };
 const MIN_TARGET = 44;
 let [staff, customer] = await signIn();
 const browser = await chromium.launch({ headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
@@ -48,7 +48,7 @@ const scan = page => page.evaluate(() => {
   // What a finger can hit: a label around its field, or the area that a control's ::after adds around it.
   const target = element => {
     const label = element.matches("input, select, textarea") && element.closest("label");
-    if (label) return box(label);
+    if (label) element = label;
     const after = getComputedStyle(element, "::after");
     if (after.content === "none" || after.position !== "absolute" || (after.pointerEvents === "none" && getComputedStyle(element).pointerEvents !== "none")) return box(element);
     const own = element.getBoundingClientRect();
@@ -242,7 +242,9 @@ async function record(flow, device, language, run, attempt) {
     await shot(label, "Keyboard focus probe, outside primary activation and time totals.");
   }
   try {
-    await page.goto(baseURL + "/" + role + "?project=POS" + (flow === "F5" ? "&view=board" : ""));
+    // Staff start in Today, which shows only the most pressing. The Table has the newest first; on a computer a search finds this case's own Ticket on the Board.
+    const own = role === "staff" && flow !== "F5" && !phone ? fixture?.ticket ?? fixture : null;
+    await page.goto(baseURL + "/" + role + "?project=POS" + (role === "staff" ? "&view=" + (phone && flow !== "F5" ? "table" : "board") : "") + (own ? "&q=" + ref(own) : ""));
     await b("newTicket").waitFor({ timeout: patience * 2 });
     if (role === "customer") await page.locator("#customer-results-heading").waitFor({ state: "attached" });
     else if (flow === "F5") await page.getByRole(phone ? "button" : "heading", { name: new RegExp("^" + t("new") + "(?: \\d|$)") }).first().waitFor();
@@ -695,15 +697,20 @@ const flows = {
     assert.equal(falseUsedNotice, false);
     usePage(page);
     await page.bringToFront();
-    const remove = dialog().getByRole("button", { name: /Remove Alice/i });
-    await remove.waitFor();
+    // The person stands with their customer, and what can be done with them is in their own menu.
+    const customerRow = dialog().getByRole("button", { name: /Alice/ });
+    await customerRow.waitFor();
     await shot("member-added");
-    await hit(remove);
+    await hit(customerRow);
+    const person = dialog().getByRole("button", { name: /Alice/ });
+    await shot("customer-open");
+    await hit(person);
+    await hit(page.getByRole("menuitem", { name: /Remove Alice/i }));
     const confirm = page.getByRole("alertdialog");
     await confirm.waitFor();
     await shot("confirm-removal");
     await hit(confirm.getByRole("button", { name: "Remove member", exact: true }));
-    await remove.waitFor({ state: "hidden" });
+    await page.getByText(t("memberRemoved", { name: "Alice" }), { exact: true }).waitFor();
     finish();
     await shot("member-removed");
     obs.notes = { project: key, falseUsedNotice, addition: "Single-use invitation redeemed by the existing customer account." };

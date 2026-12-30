@@ -1,6 +1,7 @@
 import { CircleCheck, ListChecks, MessageCircle, MessageCircleQuestion, RotateCcw, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { useI18n } from "@/lib/i18n";
 import { usePageCopy } from "@/features/pages/page-copy";
 import { answerState } from "@/features/questions/answers-given";
 import { useAnswersGiven, useQuickAnswers } from "@/features/questions/fix-check";
@@ -10,7 +11,8 @@ import { fill, useQuestionCopy } from "@/features/questions/question-copy";
 import { YesNoButtons } from "@/features/questions/yes-no-buttons";
 import type { Ticket } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { openAsksInOrder } from "../customer-queue";
+import { myAsksInOrder, openAsksInOrder } from "../customer-queue";
+import { inOneLanguage } from "../../../../shared/price-ask";
 
 /** One line above the reply box: what is asked, and the buttons that answer it. */
 function Row({ icon: Icon, tone = "text-primary", title, label, onOpen, meta, children }: {
@@ -41,26 +43,29 @@ export function DockQuestion({ ticket, written, typing, hasWords, onWrite, onOpe
   /** The page that shows what the team changed. */
   onSeeChange?: () => void;
 }) {
-  const copy = useQuestionCopy(), pageCopy = usePageCopy();
+  const copy = useQuestionCopy(), pageCopy = usePageCopy(), { language } = useI18n();
   const quick = useQuickAnswers();
   const given = useAnswersGiven().filter(answer => answer.ticketId === ticket._id && answerState(answer, ticket) !== "over");
   const answered = given.filter(answer => answer.ask).at(-1), check = given.find(answer => !answer.ask);
-  const ask = onOpenAsk && openAsksInOrder(ticket.openAsks).at(0);
+  // One that waits for a colleague can be looked at here, after what this reader has to answer.
+  const ask = onOpenAsk && (myAsksInOrder(ticket.openAsks).at(0) ?? openAsksInOrder(ticket.openAsks).at(0)), theirs = ask && ask.theirs;
   const done = ticket.status === "done", checking = done && ticket.customerCheck === "asked";
   const seeChange = done && onSeeChange && <Button type="button" variant="outline" onClick={onSeeChange}><Sparkles aria-hidden className="text-primary" />{pageCopy.seeChange}</Button>;
   if (!ask && !answered && !check && !written && !done) return null;
   return <section aria-label={copy.questions} data-slot="dock-question" className="space-y-1.5 pt-2">
-    {answered && !(typing && (ask || written)) && <Row icon={MessageCircleQuestion} title={answered.ask!.title} onOpen={onOpenAsk && (() => onOpenAsk(answered.ask!.id))}>
+    {answered && !(typing && (ask || written)) && <Row icon={MessageCircleQuestion} title={inOneLanguage(answered.ask!.title, language)} onOpen={onOpenAsk && (() => onOpenAsk(answered.ask!.id))}>
       <GivenAnswer key={answered.key} answer={answered} locked={answerState(answered, ticket) === "locked"} busy={quick.busy(answered.key)} onAnswer={yes => quick.yesNo(ticket, answered.ask!, yes, answered.row)} />
     </Row>}
-    {ask ? <Row key={ask.id} icon={ask.kind === "yesno" ? MessageCircleQuestion : ListChecks} title={ask.title} label={fill(copy.answerNamed, { x: ask.title })} onOpen={() => onOpenAsk(ask.id)}
-      meta={!typing && (ask.kind === "questions" || ask.neededBy !== undefined || ask.remindedAt !== undefined) && <>
-        {ask.kind === "questions" && <span>{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}
+    {ask ? <Row key={ask.id} icon={ask.kind === "yesno" ? MessageCircleQuestion : ListChecks} title={inOneLanguage(ask.title, language)}
+      label={theirs === undefined ? fill(copy.answerNamed, { x: inOneLanguage(ask.title, language) }) : `${copy.view}: ${inOneLanguage(ask.title, language)}`} onOpen={() => onOpenAsk(ask.id)}
+      meta={!typing && (theirs !== undefined || ask.kind === "questions" || ask.neededBy !== undefined || ask.remindedAt !== undefined) && <>
+        {theirs !== undefined ? <span>{theirs ? fill(copy.waitsFor, { n: theirs }) : copy.waiting}</span> : ask.kind === "questions" && <span>{ask.questionCount === 1 ? copy.oneQuestion : fill(copy.manyQuestions, { n: ask.questionCount })}</span>}
         {ask.neededBy !== undefined && <NeededBy at={ask.neededBy} />}
         {ask.remindedAt !== undefined && <span className="font-medium text-foreground">{copy.reminder}</span>}
       </>}>
       {/* Words under such a question are an ordinary message: it stays open, and its buttons come back. */}
-      {ask.kind === "questions" ? <Button type="button" onClick={() => onOpenAsk(ask.id)}>{copy.open}</Button>
+      {theirs !== undefined ? <Button type="button" variant="outline" onClick={() => onOpenAsk(ask.id)}>{copy.view}</Button>
+        : ask.kind === "questions" ? <Button type="button" onClick={() => onOpenAsk(ask.id)}>{copy.open}</Button>
         : !(typing && hasWords) && <YesNoButtons busy={quick.busy(ask.id)} onAnswer={yes => void quick.yesNo(ticket, ask, yes)} />}
     </Row>
       : written ? <Row icon={MessageCircle} title={written} onOpen={onWrite} />

@@ -18,26 +18,35 @@ import { addPlace, keepFor, type DroppedFiles } from "@/lib/file-drop";
 import { roomBeside } from "@/lib/media-ux-copy";
 import { cn } from "@/lib/utils";
 import { SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { ComposerStep, DisposableTicketDraft } from "./draft";
 import { DiscardTicketDraft } from "./discard-ticket-draft";
 import { SendingNote } from "./stalled-note";
 import { useTicketDraft } from "./use-composer";
+import { useDraftAdapter } from "./adapter";
+import { aboutOf, changeAbout, withAbout } from "@/features/customers/ticket-about";
+import { KindChoice, useDraftKind } from "@/features/quotes/kind-choice";
+import { kindCopy } from "@/features/quotes/kind-copy";
 import type { Id } from "@convex/_generated/dataModel";
 import { DESCRIPTION_MAX_LENGTH, ticketDraftIssue, TITLE_MAX_LENGTH, topicOf } from "./composer-validation";
 
 const DraftPhotos = lazyWithPreload(() => import("./draft-photos").then(module => module.DraftPhotos));
 const MediaUploadField = lazyWithPreload(() => import("@/components/media-upload").then(module => module.MediaUploadField));
+const ReadySuggestions = lazy(() => import("@/features/guides/ready-suggestions").then(module => ({ default: module.ReadySuggestions as (props: Parameters<typeof module.ReadySuggestions>[0]) => ReactNode }))
+  // Without it the form is whole.
+  .catch(() => ({ default: () => null })));
 export const preloadDraftFiles = MediaUploadField.preload;
 
 /** Customers write what is wrong in one box, and its first line becomes the topic. Staff write both.
  * Presentation never owns files: closing, previewing, and remounting keep the
  * Project-bound draft and its retry identity in the existing draft controller. */
-export function TicketComposer({ draftOwner, active, role, late = false, beside = false, onSubmitted, onDiscard }: {
+export function TicketComposer({ draftOwner, active, role, about, late = false, beside = false, onSubmitted, onDiscard }: {
   draftOwner: DisposableTicketDraft;
   active: boolean;
   role: "staff" | "customer";
+  /** Who it is for. Only staff say that, so only their screens bring these fields. */
+  about?: (form: { draft: DisposableTicketDraft; projectId: Id<"projects">; disabled: boolean; restricted: boolean }) => ReactNode;
   /** It arrives after its window opened, so it takes the focus itself. */
   late?: boolean;
   /** It stands beside the list, not in a window of its own. */
@@ -49,6 +58,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
 }) {
   const { t, language } = useI18n();
   const routing = useRoutingFieldCopy();
+  const adapter = useDraftAdapter();
   const local = (en: string, th: string) => language === "th" ? th : en;
   const { owner, busy, hasContent, mediaEnabled, title, description, items, annotations, error, errorKey, progress, stage, stalled, canceled, step, retryLocked, setTitle, setDescription,
     setItems, routingClassification, annotationCounts, submit: submitDraft } = useTicketDraft(draftOwner);
@@ -56,6 +66,8 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
   const [openId, setOpenId] = useState<string | null>(null);
   const [issue, setIssue] = useState<ReturnType<typeof ticketDraftIssue>>(null);
   const customer = role === "customer";
+  const kind = useDraftKind(draftOwner), words = kindCopy[language];
+  const asking = customer && kind === "request";
   /** The customer writes the topic themselves. */
   const [ownTopic, setOwnTopic] = useState(false);
   const topicShown = !customer || ownTopic || title !== "";
@@ -127,8 +139,11 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
       return;
     }
     if (!validateDraft() || mediaEnabled === undefined) return;
-    const sent = await submitDraft(topic);
+    // A retry sends the same choice, so it stays on the draft until the issue is in.
+    if (customer) changeAbout(owner, { kind: aboutOf(owner).kind ?? "problem" });
+    const sent = await submitDraft(topic, withAbout(adapter, owner));
     if (!sent) return;
+    if (customer) changeAbout(owner, { kind: undefined });
     // A customer's new issue opens and says so itself, right under the words that were sent.
     if (!customer || !sent.shown) toast.success(t("ticketSubmitted"));
     if (sent.shown) onSubmitted(owner.lastSubmittedId);
@@ -231,20 +246,22 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
   const pickerLoading = <Loading className="min-h-[calc(var(--button)+1.75rem)]" />;
   return <>
     {/* A customer's form is a screen of its own on a phone, with Send at the bottom. */}
-    <form ref={form} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
+    <form ref={form} data-new-issue={customer || undefined} className={cn("space-y-3 sm:space-y-4", customer && "max-sm:flex max-sm:flex-1 max-sm:flex-col")} onSubmit={submit} noValidate>
       {guided && <h3 id={stepHeadingId} tabIndex={-1} data-composer-step-heading className="text-lg font-semibold">
         {local(`Step ${stepNumber} of ${stepTotal}`, `ขั้นที่ ${stepNumber} จาก ${stepTotal}`)} · {t(currentStep === 1 ? "stepDetails" : currentStep === 2 ? "stepMedia" : "stepReview")}
       </h3>}
       {(!guided || currentStep === 1) && <div className="space-y-3 sm:space-y-4">
         {!customer && topicField}
-        <Field id={descriptionId} label={customer ? local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
+        {customer && <KindChoice draft={owner} disabled={editsDisabled} />}
+        <Field id={descriptionId} label={customer ? asking ? words.asks : local("What's wrong?", "ติดปัญหาอะไร") : t("description")} action={customer && stepByStep}
           error={descriptionInvalid ? t("descriptionTooLong") : customer && issue === "REQUIRED_TITLE" && !topic && local("Write a few words or add a photo.", "เขียนสั้นๆ หรือเพิ่มรูปก่อน")}>
-          <Textarea placeholder={customer ? local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
+          <Textarea placeholder={customer ? asking ? words.example : local("Example: the receipt printer stops after lunch", "เช่น เครื่องพิมพ์ใบเสร็จหยุดหลังเที่ยง") : t("descriptionPlaceholder")} disabled={editsDisabled} rows={3} maxLength={DESCRIPTION_MAX_LENGTH} value={description}
             aria-describedby={descriptionCounter ? `${descriptionId}-length` : undefined}
             onChange={event => { setDescription(event.target.value); if (descriptionInvalid) setIssue(null); }} />
           {descriptionCounter && <p id={`${descriptionId}-length`} className="text-xs text-muted-foreground">{local(`${description.length} of ${DESCRIPTION_MAX_LENGTH} characters`, `${description.length} จาก ${DESCRIPTION_MAX_LENGTH} ตัวอักษร`)}</p>}
         </Field>
         {guided && madeTopic}
+        {about?.({ draft: owner, projectId: owner.projectId, disabled: editsDisabled, restricted: routingClassification?.restricted === true })}
       </div>}
       {mediaEnabled !== false && (!guided || currentStep === 2) && <div id={mediaId} role="group" aria-label={t("stepMedia")} tabIndex={-1} className="space-y-2">
         {mediaEnabled ? <MediaUploadField fallback={pickerLoading} items={items} onItemsChange={setItems} onFilesAdded={owner.addFiles}
@@ -268,7 +285,7 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
             : local("Your draft is still here. You can try again.", "ฉบับร่างยังอยู่ คุณลองอีกครั้งได้")}</p>}
         </div>
       </Notice>}
-      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:!mt-auto")}>
+      <div className={cn("composer-footer bg-background sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-t px-4 py-1.5 sm:static sm:mx-0 sm:mb-0 sm:border-t-0 sm:px-0 sm:pb-0", customer && "max-sm:order-2 max-sm:!mt-auto")}>
         {busy && <p role="status" className="basis-full text-sm font-medium">
           <SendingNote stage={stage} stalled={stalled}>{stage === "upload" ? local("Uploading attachments…", "กำลังอัปโหลดไฟล์แนบ…") : t("savingTicket")}</SendingNote>
         </p>}
@@ -282,6 +299,10 @@ export function TicketComposer({ draftOwner, active, role, late = false, beside 
         </Button>
         {stage === "upload" && <Button type="button" variant="outline" onClick={owner.cancel}>{t("cancelUpload")}</Button>}
       </div>
+      {/* After Send, so that what appears never moves it. A phone, where Send stays at the bottom, shows it above. */}
+      {customer && (!guided || currentStep === 1) && <Suspense fallback={null}>
+        <ReadySuggestions projectId={owner.projectId} text={`${title}\n${description}`} onHelped={busy ? undefined : onDiscard} />
+      </Suspense>}
     </form>
     {mediaEnabled && <DraftPhotos owner={owner} openId={active ? openId : null} onClose={() => setOpenId(null)} disabled={editsDisabled} ticketTitle={topic} fallback={null} />}
   </>;

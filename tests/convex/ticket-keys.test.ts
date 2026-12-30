@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { ticketSearchFields } from "../../shared/search-pieces";
 import { api, internal } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { T3_DOCTOR_PATH, t3BearerPattern, t3ProofIntent, TICKET_KEY_PATH, TICKET_MCP_PATH } from "../../shared/t3-doctor";
@@ -75,7 +76,7 @@ test("a key reads its Project as its holder, over JSON and as MCP tools, and onl
   const found = await f.call(bearer, "find", { text: "printer" });
   expect(found.value.tickets.map((row: { ref: string }) => row.ref).sort()).toEqual(["POS-0001", "POS-0002"]);
   const tools = await f.mcp(bearer, "tools/list");
-  expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["ticket_home", "ticket_find", "ticket_get"]);
+  expect(tools.result.tools.map((tool: { name: string }) => tool.name)).toEqual(["ticket_home", "ticket_today", "ticket_find", "ticket_get"]);
   const read = await f.mcp(bearer, "tools/call", { name: "ticket_get", arguments: { tickets: ["pos-1"] } });
   expect(read.result).toMatchObject({ isError: false });
   expect(read.result.content[0].text).toContain("Title: Printer jam");
@@ -106,6 +107,33 @@ test("the file addresses a key reads open only its own Project, and only while t
   expect(await mayRead()).toBe(true);
   expect(await f.change({ kind: "revoke", keyId })).toEqual({ ok: true });
   expect(await mayRead()).toBe(false);
+});
+
+test("a key names only the customers of its own Project, and hears nothing of the others", async () => {
+  const f = await fixture();
+  const add = async (projectId: Id<"projects">, name: string) => (await f.t.mutation(api.businesses.create, { token: f.staff.session, projectId, name })).businessId;
+  const clinic = await add(f.pos, "Baan Suan Clinic"), cafe = await add(f.ops, "Café Nine");
+  const { bearer } = await f.issue();
+  const made = await f.call(bearer, "create", { title: "Till", description: "", requestId: "key-customer", customer: "baan suan clinic", toldVia: "visit" });
+  expect(made.status).toBe(200);
+  expect((await f.stored()).tickets.find(row => row.title === "Till")).toMatchObject({ businessId: clinic, toldVia: "visit" });
+  expect((await f.call(bearer, "find", { customer: "Baan Suan Clinic" })).value).toMatchObject({ customer: "Baan Suan Clinic", tickets: [{ title: "Till", customer: "Baan Suan Clinic" }] });
+
+  const before = await f.stored();
+  for (const customer of ["Café Nine", cafe]) {
+    for (const [op, input] of [["create", { title: "No", description: "", requestId: "key-other" }], ["find", {}], ["change", { refs: ["POS-0001"] }]] as const) {
+      const answer = await f.call(bearer, op, { ...input, customer });
+      expect(answer).toMatchObject({ status: 400, code: "CUSTOMER_NOT_FOUND" });
+      expect(answer.detail!.replace(`called "${customer}"`, "")).not.toMatch(/Café|OPS/);
+    }
+  }
+  // As a tool, a dry run asks what the name means and writes nothing.
+  const tool = async (args: object) => (await f.mcp(bearer, "tools/call", { name: "ticket_create", arguments: { title: "Till", dry_run: true, ...args } })).result;
+  expect((await tool({ customer: "BAAN SUAN CLINIC" })).content[0].text).toContain("Customer: Baan Suan Clinic");
+  expect(await tool({ customer: "Baan" })).toMatchObject({ isError: true, content: [{ text: expect.stringContaining('Near: "Baan Suan Clinic"') }] });
+  expect(await f.stored()).toEqual(before);
+  await f.mcp(bearer, "tools/call", { name: "ticket_create", arguments: { title: "By tool", customer: "Baan Suan Clinic", via: "phone" } });
+  expect((await f.stored()).tickets.find(row => row.title === "By tool")).toMatchObject({ businessId: clinic, toldVia: "phone" });
 });
 
 test("every unusable key is refused the same way on both routes, and nothing changes", async () => {
@@ -235,7 +263,7 @@ test("a search never counts matches in other Projects, however the Project list 
   await f.t.run(async ctx => {
     const row = (await ctx.db.query("tickets").withIndex("by_project_ticket", q => q.eq("projectKey", "OPS")).first())!;
     const { _id, _creationTime, ...fields } = row;
-    for (let number = 100; number < 400; number++) await ctx.db.insert("tickets", { ...fields, ticketNumber: number, searchText: "elsewhere zqxword" });
+    for (let number = 100; number < 400; number++) await ctx.db.insert("tickets", { ...fields, ticketNumber: number, ...ticketSearchFields({ title: "elsewhere zqxword", description: "" }) });
   });
   for (const projectKeys of [undefined, [], ["POS"], ["POS", "pos"]]) {
     const { status, value } = await f.call(bearer, "find", { text: "zqxword", ...(projectKeys && { projectKeys }) });
@@ -367,4 +395,38 @@ test("MCP tool mistakes come back as text the model can act on", async () => {
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain(text);
   }
+});
+
+test("a key writes a Request's price and can never give the Owner's OK, not even an Owner's", async () => {
+  const f = await fixture();
+  const { bearer } = await f.issue("change", f.owner);
+  const price = { baht: 12_000, days: 3, gets: "A list of sales by day" };
+  expect(await f.call(bearer, "change", { refs: ["POS-0002"], kind: "request", price })).toMatchObject({ status: 200 });
+  const written = (await f.stored()).tickets.find(row => row.title === "Printer offline")!;
+  expect(written).toMatchObject({ kind: "request", quote: { price } });
+  expect(written.quote).not.toHaveProperty("ok");
+  for (const input of [{ refs: ["POS-0002"], price: { ...price, ok: true } }, { refs: ["POS-0002"], ok: true }, { refs: ["POS-0002"], price, ok: true }]) {
+    expect((await f.call(bearer, "change", input)).status).not.toBe(200);
+  }
+  expect(await f.call(bearer, "change", { refs: ["POS-0002"], status: "in_progress" })).toMatchObject({ code: "PRICE_NOT_AGREED" });
+  // Nothing of the refused calls stayed, and the key opens no other door to the OK.
+  expect((await f.stored()).tickets.find(row => row.title === "Printer offline")).toEqual(written);
+  expect((await f.call(bearer, "quotes:ok", { id: written._id, expectedVersion: written.version })).status).not.toBe(200);
+  expect((await f.call(bearer, "read", { refs: ["POS-0002"] })).value[0].request).toMatchObject({ owner: "waiting", price });
+});
+
+test("a key that only reads cannot write a team note, and a key of another Project cannot read or write one", async () => {
+  const f = await fixture();
+  const note = { ref: "POS-0001", body: "For the team", requestId: "key-note" };
+  const reading = (await f.issue("read")).bearer;
+  expect(await f.call(reading, "note", note)).toMatchObject({ status: 403, code: "KEY_READ_ONLY" });
+  expect(await f.t.run(({ db }) => db.query("ticketNotes").collect())).toEqual([]);
+  expect((await f.call((await f.issue()).bearer, "note", note)).status).toBe(200);
+
+  const other = (await f.issue("change", f.staff, f.ops)).bearer;
+  const read = await f.call(other, "read", { refs: ["POS-0001"] });
+  expect(JSON.stringify(read)).not.toContain("For the team");
+  expect(read.value?.[0]?.missing ?? read.status >= 400).toBe(true);
+  expect((await f.call(other, "note", { ...note, requestId: "key-note-2" })).status).toBeGreaterThanOrEqual(400);
+  expect(await f.t.run(({ db }) => db.query("ticketNotes").collect())).toHaveLength(1);
 });

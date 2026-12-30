@@ -1,13 +1,14 @@
 /**
  * Customer questions: drafting, sending, answering and the "Is it fixed?" check.
- * Only an active Ticket with a customer owner in a usable Project takes part,
+ * Only an active Ticket with a customer in a usable Project takes part,
  * and anything a caller may not see is ASK_UNAVAILABLE.
  */
 
+import { todayKeys } from "../../shared/ticket-queue";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { actorFields, assertCustomerActor, assertStaffActor, type Actor } from "../authz";
+import { actorFields, assertCustomerActor, assertStaffActor, hasCustomer, ownsTicket, type LiveActor } from "../authz";
 import { askAnswerValidator, askQuestionValidator } from "../ask_schema";
 import {
   answerText, ASK_LIMITS, ASK_UNSURE, normalizeAnswers, normalizeQuestions, questionProblems, STORED_ANSWER_WORDS, yesNoQuestions,
@@ -16,8 +17,11 @@ import {
 import { requireCurrentVersion, ticketCustomerQueueGroup } from "../../shared/ticket-state";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
 import { askQuestions, openAskSummaries, ticketAsks } from "./ask_hooks";
-import { priceAccepted } from "../../shared/page-questions";
+import { decidesAbout, onPricedPage, priceRule } from "./ask_price";
+import { PAGE_START, PAGE_START_YES, priceAccepted } from "../../shared/page-questions";
+import { PRICE_ASK } from "../../shared/price-ask";
 import { dropUnreadAskAlerts, dropUnreadUpdate, recordCustomerAlert, unreadAskAlerts } from "./inbox";
+import { customerWriterReader, isColleague } from "./businesses";
 import { queueLineNews } from "./line_news";
 import { lineWriterReader } from "./line_people";
 import { notifyStaffReply, undoStaffReply } from "./staff_inbox";
@@ -29,17 +33,17 @@ import { mutationOperation, queryOperation } from "./operation";
 
 type Ask = Doc<"customerAsks">;
 type Ticket = Doc<"tickets">;
-type Caller = Actor<Id<"customers">, Id<"staff">>;
+type Caller = LiveActor;
 
 const DAY = 86_400_000;
 const ANSWERED_WITH_SETS = 5;
 
 const unavailable = () => new Error("ASK_UNAVAILABLE");
 
-/** An active, customer-owned Ticket the caller may use, or null. */
+/** An active Ticket of a customer that the caller may use, or null. */
 async function eligibleTicket(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"tickets">) {
   const ticket = await readableTicket(ctx, actor, id);
-  return ticket?.lifecycle === "active" && ticket.ownerCustomerId && await findUsableProject(ctx, actor, ticket.projectId)
+  return ticket?.lifecycle === "active" && hasCustomer(ticket) && await findUsableProject(ctx, actor, ticket.projectId)
     ? ticket : null;
 }
 
@@ -49,11 +53,15 @@ async function requireTicket(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<
   return ticket;
 }
 
+/** A price asked of another customer stays theirs, also after the Ticket went on. The person it was asked of takes it along. */
+const othersPrice = ({ priceFor }: Ask, ticket: Ticket) => !!priceFor && priceFor.customerId !== ticket.ownerCustomerId
+  && (priceFor.businessId === undefined || priceFor.businessId !== ticket.businessId);
+
 /** Customers never see drafts. */
 async function requireAsk(ctx: QueryCtx | MutationCtx, actor: Caller, id: Id<"customerAsks">) {
   const ask = await ctx.db.get(id);
   const ticket = ask && await eligibleTicket(ctx, actor, ask.ticketId);
-  if (!ask || !ticket || (actor.role === "customer" && ask.state === "draft")) throw unavailable();
+  if (!ask || !ticket || (actor.role === "customer" && (ask.state === "draft" || othersPrice(ask, ticket)))) throw unavailable();
   return { ask, ticket };
 }
 
@@ -62,7 +70,7 @@ function answersRow(ctx: QueryCtx | MutationCtx, askId: Id<"customerAsks">) {
 }
 
 async function patchTurn(ctx: MutationCtx, ticket: Ticket, patch: Partial<Pick<Ticket, "openAsks" | "customerCheck" | "latestReply">>) {
-  await ctx.db.patch(ticket._id, { ...patch, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, ...patch }) });
+  await ctx.db.patch(ticket._id, { ...patch, customerQueueGroup: ticketCustomerQueueGroup({ ...ticket, ...patch }), ...todayKeys({ ...ticket, ...patch }) });
 }
 
 /** After a question or answer changes, the Ticket's copies of them follow. */
@@ -103,7 +111,7 @@ const digest = async (input: unknown) => (await hashTicketRequest(JSON.stringify
 
 async function insertAsk(ctx: MutationCtx, ticket: Ticket, input: {
   kind: Ask["kind"]; title: string; questions: AskQuestion[]; neededBy?: number; requestId: string; inputDigest: string; fromStep?: true; pageId?: Id<"ticketPages">;
-  createdByStaffId?: Id<"staff">;
+  createdByStaffId?: Id<"staff">; price?: Ask["price"]; priceFor?: Ask["priceFor"];
 }) {
   const now = Date.now();
   const { questions, neededBy, ...row } = input;
@@ -143,7 +151,7 @@ async function deliver(ctx: StaffWrite, ticket: Ticket, ask: Ask, questions: Ask
   });
   // A page that was taken back can be shared again, and then its questions are new.
   await ctx.db.patch(ask._id, { state: "open", title, messageId, sentAt: now, updatedAt: now,
-    firstOpenedAt: undefined, remindedAt: undefined, withdrawnAt: undefined, withdrawnReason: undefined, withdrawnAlerts: undefined });
+    firstOpenedAt: undefined, remindedAt: undefined, withdrawnAt: undefined, withdrawnReason: undefined, withdrawnAlerts: undefined, withdrawnTo: undefined });
   await syncTurn(ctx, doc._id);
   await recordCustomerAlert(ctx, doc, { kind: "ask", askId: ask._id });
   return { id: ask._id, revision: ask.revision, state: "open" as const, messageId, moved: { from: ticket.version, to: doc.version } };
@@ -245,8 +253,8 @@ export const sendYesNo = mutationOperation({
 
 async function withdrawOpen(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
   const now = Date.now();
-  const withdrawnAlerts = await dropUnreadAskAlerts(ctx, ticketId, [askId]);
-  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, withdrawnAlerts, updatedAt: now });
+  const { alerts: withdrawnAlerts, people: withdrawnTo } = await dropUnreadAskAlerts(ctx, ticketId, [askId]);
+  await ctx.db.patch(askId, { state: "withdrawn", withdrawnReason: "staff", withdrawnAt: now, withdrawnAlerts, withdrawnTo, updatedAt: now });
   await settleTurn(ctx, ticketId, now);
   return now;
 }
@@ -259,7 +267,7 @@ async function settleTurn(ctx: StaffWrite, ticketId: Id<"tickets">, now: number)
   // Only the questions made the Ticket wait, and nothing the customer said since is still to be read: put it back.
   const start = await waitingStart(ctx, doc._id);
   if (start?.before && (await ticketAsks(ctx, doc._id)).some(row => row.sentAt === start.createdAt)) await applyTicketChange(ctx, {
-    doc, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
+    doc, restoring: true, expectedVersion: doc.version, changes: { status: start.before.status }, action: "status_changed",
     author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now,
   });
 }
@@ -285,6 +293,8 @@ export const undoWithdraw = mutationOperation({
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
     requireCurrentVersion(ticket, args.expectedVersion);
     if (ask.state === "open") return { version: ticket.version };
+    // An old price is not asked again. The Undo of the price step that withdrew it goes through `reopenPrice`.
+    if (ask.price && ticket.quote?.askId !== ask._id) throw new Error("ASK_CONFLICT");
     return await reopen(ctx, ticket, ask, args.withdrawnAt);
   },
 });
@@ -300,19 +310,20 @@ async function reopen(ctx: StaffWrite, ticket: Ticket, ask: Ask, withdrawnAt: nu
   }
   if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
   const now = Date.now();
-  const settled = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").first();
-  if (settled?.action === "status_changed" && settled.createdAt === ask.withdrawnAt && settled.before?.status === "waiting"
-    && settled.after?.status === ticket.status) {
+  // The withdrawal's own step back to work. A price step writes its history after it, so it need not be the last line.
+  const latest = await ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", ticket._id)).order("desc").take(10);
+  const settled = latest.find(event => event.action === "status_changed" && event.createdAt === ask.withdrawnAt && event.before?.status === "waiting");
+  if (settled && settled.after?.status === ticket.status) {
     await applyTicketChange(ctx, {
       doc: ticket, expectedVersion: ticket.version, changes: { status: "waiting" }, action: "status_undone",
       author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, sourceEventId: settled._id, now, silentForCustomer: true,
     });
     await dropUnreadUpdate(ctx, ticket._id, settled._id);
   }
-  await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, updatedAt: now });
+  await ctx.db.patch(ask._id, { state: "open", withdrawnReason: undefined, withdrawnAt: undefined, withdrawnAlerts: undefined, withdrawnTo: undefined, updatedAt: now });
   await syncTurn(ctx, ticket._id);
   const doc = (await ctx.db.get(ticket._id))!;
-  for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id });
+  for (const kind of ask.withdrawnAlerts ?? []) await recordCustomerAlert(ctx, doc, { kind, askId: ask._id }, ask.withdrawnTo);
   // The LINE chat may have missed a question that was open for a few seconds only.
   await queueLineNews(ctx, doc, { kind: "ask", ask });
   return { version: doc.version };
@@ -448,25 +459,95 @@ export const remind = mutationOperation({
   },
 });
 
-/** First opening, or first answer from a list, is what staff see as "Seen". */
-async function seen(ctx: MutationCtx, ask: Ask) {
+/**
+ * First opening, or first answer from a list, is what staff see as "Seen". Opening it is news for the reader only;
+ * an answer leaves nothing to do for anybody.
+ */
+async function seen(ctx: MutationCtx, ask: Ask, reader?: Id<"customers">) {
   const now = Date.now();
   if (ask.firstOpenedAt === undefined) await ctx.db.patch(ask._id, { firstOpenedAt: now });
-  for (const item of await unreadAskAlerts(ctx, ask.ticketId, [ask._id])) await ctx.db.patch(item._id, { readAt: now });
+  for (const item of await unreadAskAlerts(ctx, ask.ticketId, [ask._id])) if (!reader || item.customerId === reader) await ctx.db.patch(item._id, { readAt: now });
+}
+
+/** Asks the Ticket's own person for this price. The Ticket waits, as with every question. */
+export async function askPrice(ctx: StaffWrite, ticketId: Id<"tickets">, price: NonNullable<Ask["price"]>, at: number) {
+  const ticket = await requireTicket(ctx, ctx.actor, ticketId);
+  const questions = normalizeQuestions([{ id: PAGE_START, prompt: PRICE_ASK.prompt, answer: "one", required: true,
+    options: [{ id: PAGE_START_YES, label: "Yes" }, { id: "no", label: "No" }] }]);
+  requireRoom(await ticketAsks(ctx, ticketId), false);
+  const ask = await insertAsk(ctx, ticket, {
+    kind: "questions", title: PRICE_ASK.title, questions, price: { baht: price.baht, days: price.days, gets: price.gets },
+    priceFor: { customerId: ticket.ownerCustomerId!, ...(ticket.businessId ? { businessId: ticket.businessId } : {}) },
+    requestId: `price:${at}:${Date.now()}`, inputDigest: await digest(price), createdByStaffId: ctx.actor.staffId,
+  });
+  return (await deliver(ctx, ticket, ask, questions)).id;
+}
+
+/** The price it asked for no longer counts: an open question is withdrawn, an answer can no longer change. */
+export async function takeBackPrice(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">) {
+  const ask = await ctx.db.get(askId);
+  if (ask?.state === "open") await withdrawOpen(ctx, ticketId, askId);
+  else if (ask?.state === "answered" && ask.lockedAt === undefined) await ctx.db.patch(askId, { lockedAt: Date.now() });
+}
+
+/** Whether the question a step took back at `at` can stand again. One withdrawn some other time stays as it is. */
+export async function priceReturns(ctx: QueryCtx | MutationCtx, ticket: Ticket, askId: Id<"customerAsks">, at: number) {
+  const ask = await ctx.db.get(askId);
+  if (!ask) return false;
+  return ask.state !== "withdrawn" || ask.withdrawnAt !== at || (ticket.status !== "done" && (ticket.openAsks?.length ?? 0) < ASK_LIMITS.openPerTicket
+    && !(await ticketAsks(ctx, ticket._id)).some(row => row._id !== askId && row.sentAt !== undefined && row.sentAt > at));
+}
+
+/**
+ * Undo of the step made at `at`: the question it withdrew is open again, the answer it locked can change again.
+ * False when that cannot be done any more.
+ */
+export async function reopenPrice(ctx: StaffWrite, ticketId: Id<"tickets">, askId: Id<"customerAsks">, at: number) {
+  const ticket = (await ctx.db.get(ticketId))!;
+  if (!await priceReturns(ctx, ticket, askId, at)) return false;
+  const ask = (await ctx.db.get(askId))!;
+  if (ask.state === "answered" && ask.lockedAt === at) await ctx.db.patch(askId, { lockedAt: undefined });
+  else if (ask.state === "withdrawn" && ask.withdrawnAt === at) await reopen(ctx, ticket, ask, at);
+  return true;
+}
+
+/** The customer's yes or no on the Ticket itself: only to the Request's own price question. A priced page can name another price. */
+async function recordPriceAnswer(ctx: MutationCtx & { actor: Caller; session: Doc<"sessionAdmissions"> }, ticketId: Id<"tickets">, ask: Ask, answers: readonly AskAnswer[]) {
+  const doc = (await ctx.db.get(ticketId))!, quote = doc.quote;
+  if (doc.kind !== "request" || !quote?.price || doc.status === "done" || quote.askId !== ask._id) return;
+  const start = answers.find(item => item.questionId === PAGE_START), now = Date.now();
+  const yes = priceAccepted(answers), no = start?.choices?.[0] === "no";
+  const { yes: _yes, no: _no, ...rest } = quote;
+  if (!yes && !no && !quote.yes && !quote.no) return;
+  await applyTicketChange(ctx, {
+    doc, expectedVersion: doc.version, action: "quote_changed", author: { sessionId: ctx.session._id, ...actorFields(ctx.actor) }, now,
+    changes: { quote: { ...rest, ...(yes ? { yes: { at: now, by: assertCustomerActor(ctx.actor) } } : no ? { no: { at: now, ...(start!.note ? { reason: start!.note } : {}) } } : {}) } },
+  });
+}
+
+/** This price is the own person's to decide about: every answer, or the yes among these. */
+const theirsToDecide = (rule: Awaited<ReturnType<typeof priceRule>>, ...sets: (readonly AskAnswer[] | undefined)[]) =>
+  rule === "all" || rule === "start" && sets.some(answers => answers && priceAccepted(answers));
+
+/** Everybody of the customer may answer, but only the Ticket's own person says yes to a price, and only they take that yes back. */
+async function requirePriceRight(ctx: MutationCtx & { actor: Caller }, ask: Ask, ticket: Ticket, ...sets: (readonly AskAnswer[] | undefined)[]) {
+  if (!ownsTicket(ctx.actor, ticket) && theirsToDecide(await priceRule(ctx, ask, await askQuestions(ctx, ask._id)), ...sets)) throw new Error("PRICE_OWN_PERSON");
 }
 
 export const markSeen = mutationOperation({
   args: { id: v.id("customerAsks") },
   handler: async (ctx, args) => {
-    assertCustomerActor(ctx.actor);
+    const customerId = assertCustomerActor(ctx.actor);
     const { ask } = await requireAsk(ctx, ctx.actor, args.id);
-    await seen(ctx, ask);
+    await seen(ctx, ask, customerId);
     return null;
   },
 });
 
 export const answer = mutationOperation({
-  args: { id: v.id("customerAsks"), answers: v.array(askAnswerValidator), requestId: v.string() },
+  args: { id: v.id("customerAsks"), answers: v.array(askAnswerValidator), requestId: v.string(),
+    /** When the answer that these ones replace was given, or null for a question that had none. Pages from before this do not say it. */
+    replaces: v.optional(v.union(v.number(), v.null())) },
   handler: async (ctx, args) => {
     const customerId = assertCustomerActor(ctx.actor);
     const { ask, ticket } = await requireAsk(ctx, ctx.actor, args.id);
@@ -484,8 +565,11 @@ export const answer = mutationOperation({
     }
     if (isLocked(ask)) throw new Error("ASK_LOCKED");
     if (row && same) return result(row.submittedAt, row.changedAt);
+    // A colleague answered while this one was being written. They read it first, and then say whether theirs takes its place.
+    if (args.replaces !== undefined && args.replaces !== (row ? row.changedAt ?? row.submittedAt : null)) throw new Error("ASK_ANSWERED");
+    await requirePriceRight(ctx, ask, ticket, answers, row?.answers);
     const now = Date.now();
-    if (row) await ctx.db.patch(row._id, { answers, requestId, sessionId: ctx.session._id, changedAt: now });
+    if (row) await ctx.db.patch(row._id, { answers, requestId, customerId, sessionId: ctx.session._id, changedAt: now });
     else await ctx.db.insert("questionAnswers", {
       askId: ask._id, ticketId: ticket._id, customerId, sessionId: ctx.session._id, answers, requestId, submittedAt: now,
     });
@@ -495,8 +579,9 @@ export const answer = mutationOperation({
     // A changed answer is one piece of news, not two.
     if (row) await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
     await notifyStaffReply(ctx, ticket, "answers");
+    await recordPriceAnswer(ctx, ticket._id, ask, answers);
     // Composed when it goes out, so an answer changed back before then says nothing.
-    if (ask.pageId && priceAccepted(answers) && (await ctx.db.get(ask.pageId))?.priced) await queueLineNews(ctx, ticket, { kind: "accepted", ask });
+    if (priceAccepted(answers) && (ask.price || await onPricedPage(ctx, ask))) await queueLineNews(ctx, ticket, { kind: "accepted", ask });
     return result(row?.submittedAt ?? now, row ? now : undefined);
   },
 });
@@ -511,10 +596,13 @@ export const retract = mutationOperation({
     if (ask.state === "open") return null;
     if (isLocked(ask)) throw new Error("ASK_LOCKED");
     if ((ticket.openAsks?.length ?? 0) >= ASK_LIMITS.openPerTicket) throw new Error("ASK_LIMIT");
-    await ctx.db.delete((await answersRow(ctx, ask._id))!._id);
+    const row = (await answersRow(ctx, ask._id))!;
+    await requirePriceRight(ctx, ask, ticket, row.answers);
+    await ctx.db.delete(row._id);
     await ctx.db.patch(ask._id, { state: "open", answeredAt: undefined, changedAt: undefined, updatedAt: Date.now() });
     await syncTurn(ctx, ticket._id);
     await undoStaffReply(ctx, ticket._id, "answers", ask.changedAt ?? ask.answeredAt);
+    await recordPriceAnswer(ctx, ticket._id, ask, []);
     return null;
   },
 });
@@ -578,6 +666,7 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
     // A withdrawn question's wording is not repeated to the customer.
     title: role === "customer" && ask.state === "withdrawn" ? "" : ask.title,
     questionCount: ask.questionCount, locked: isLocked(ask),
+    ...(ask.price && !(role === "customer" && ask.state === "withdrawn") ? { price: ask.price } : {}),
     ...(ask.pageId && (role === "staff" || ask.state !== "withdrawn") ? { pageId: ask.pageId } : {}),
     ...(ask.neededBy === undefined ? {} : { neededBy: ask.neededBy }),
     ...(ask.sentAt === undefined ? {} : { sentAt: ask.sentAt }),
@@ -592,13 +681,14 @@ function publicAsk(ask: Ask, role: Caller["role"]) {
   };
 }
 
-type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; lineName?: string; lineTeam?: true };
-/** Staff see who answered in the LINE chat. */
-async function askContent(ctx: QueryCtx, ask: Ask, role: Actor<Id<"customers">>["role"]): Promise<AskContent> {
-  const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
-  const line = row && role === "staff" ? await lineWriterReader(ctx)(row.sessionId) : undefined;
+type AskContent = { questions?: AskQuestion[]; answers?: AskAnswer[]; by?: string; lineName?: string; lineTeam?: true };
+/** Staff see who answered, in the app or in the LINE chat. The customer's people see which of them did in the app. */
+async function askContent(ctx: QueryCtx & { actor: Caller }, ticket: Ticket, ask: Ask): Promise<AskContent> {
+  const row = ask.state === "answered" ? await answersRow(ctx, ask._id) : null, staff = ctx.actor.role === "staff";
+  const line = row && staff ? await lineWriterReader(ctx)(row.sessionId) : undefined;
   return {
     questions: await askQuestions(ctx, ask._id), ...(row ? { answers: row.answers } : {}),
+    ...(row ? await customerWriterReader(ctx, ticket)(row, row.sessionId) : {}),
     ...(line ? { lineName: line.lineName, ...(line.lineTeam ? { lineTeam: line.lineTeam } : {}) } : {}),
   };
 }
@@ -611,13 +701,13 @@ export const forTicket = queryOperation({
     if (!ticket) throw unavailable();
     if (!await eligibleTicket(ctx, actor, ticket._id)) return [];
     const asks = (await ticketAsks(ctx, ticket._id))
-      .filter(ask => actor.role === "staff" || ask.state !== "draft")
+      .filter(ask => actor.role === "staff" || (ask.state !== "draft" && !othersPrice(ask, ticket)))
       .sort((a, b) => b.createdAt - a.createdAt || b._creationTime - a._creationTime);
     const withSets = new Set(actor.role === "staff" ? asks.filter(ask => ask.state === "answered")
       .sort((a, b) => b.answeredAt! - a.answeredAt!).slice(0, ANSWERED_WITH_SETS).map(ask => ask._id) : []);
     return await Promise.all(asks.map(async ask => ({
       ...publicAsk(ask, actor.role),
-      ...(withSets.has(ask._id) ? await askContent(ctx, ask, actor.role) : {} as AskContent),
+      ...(withSets.has(ask._id) ? await askContent(ctx, ticket, ask) : {} as AskContent),
     })));
   },
 });
@@ -629,21 +719,26 @@ export const get = queryOperation({
     const { actor } = ctx;
     const id = ctx.db.normalizeId("customerAsks", args.id);
     if (!id) throw unavailable();
-    const { ask } = await requireAsk(ctx, actor, id);
+    const { ask, ticket } = await requireAsk(ctx, actor, id);
     const hidden = actor.role === "customer" && ask.state === "withdrawn";
-    const content: AskContent = hidden ? {} : await askContent(ctx, ask, actor.role);
+    const content: AskContent = hidden ? {} : await askContent(ctx, ticket, ask);
+    const rule = hidden || actor.role === "staff" || ownsTicket(actor, ticket) ? undefined : await priceRule(ctx, ask, content.questions ?? []);
     return {
       ...publicAsk(ask, actor.role), ticketId: ask.ticketId,
       ...(ask.withdrawnReason ? { withdrawnReason: ask.withdrawnReason } : {}),
+      // Only its own person decides about the price, so a colleague reads who that is before they try.
+      ...(rule ? { priceBy: await decidesAbout(ctx, actor, ticket) } : {}),
+      // And there is nothing here they could answer or change.
+      ...(theirsToDecide(rule, content.answers) ? { ownOnly: true as const } : {}),
       ...content,
     };
   },
 });
 
 /** What a conversation post shows about its ask. */
-export async function messageAsk(ctx: QueryCtx, ticketId: Id<"tickets">, askId: Id<"customerAsks">, role: Caller["role"]) {
+export async function messageAsk(ctx: QueryCtx, ticket: Ticket, askId: Id<"customerAsks">, role: Caller["role"]) {
   const ask = await ctx.db.get(askId);
-  if (!ask || ask.ticketId !== ticketId) return undefined;
+  if (!ask || ask.ticketId !== ticket._id || (role === "customer" && othersPrice(ask, ticket))) return undefined;
   const row = ask.kind === "yesno" && ask.state === "answered" ? await answersRow(ctx, ask._id) : null;
   const first = row?.answers[0];
   const choice = first?.choices?.[0];

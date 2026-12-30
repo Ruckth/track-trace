@@ -8,17 +8,18 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { generateVAPIDKeys } from "web-push";
 import { localDeploymentName } from "./dev-reset-target.mjs";
 import { localAppOrigins, localWorkerSettings } from "./worktree-ports.mjs";
 import { EVIDENCE_DIR, log, readManifest, redact, reset, sanitize, updateManifest } from "./browser-evidence.ts";
 
-const SUITES = ["workflows", "composer", "workspace", "chat", "customer-queue", "explore"];
+const SUITES = ["workflows", "composer", "workspace", "customers", "chat", "customer-queue", "explore"];
 const argv = process.argv.slice(2);
 const suiteIndex = argv.indexOf("--suite");
 const suite = suiteIndex >= 0 ? argv[suiteIndex + 1] : "workflows";
 if (!SUITES.includes(suite)) { console.error(`Unknown --suite ${suite}; expected ${SUITES.join(" or ")}.`); process.exit(2); }
 if (argv.includes("--help")) {
-  console.log(`Usage: pnpm test:browser [--suite workflows|composer|workspace|chat|customer-queue|explore] [--grep <test name pattern>]
+  console.log(`Usage: pnpm test:browser [--suite workflows|composer|workspace|customers|chat|customer-queue|explore] [--grep <test name pattern>]
   --grep skips the Explorer check and runs only matching workflow/accessibility tests.
 Environment: BROWSER_EVIDENCE_DIR (default test-results/browser), BROWSER_TRACE=on|off (default on locally, off in CI).
 Exploration: EXPLORE_SEEDS, EXPLORE_ACTIONS, EXPLORE_BUDGET_MS, EXPLORE_REPLAY=<sequence.json>, EXPLORE_PROBE=leak. See docs/browser-verification.md.`);
@@ -96,6 +97,12 @@ try {
   // identity sender records codes instead of sending them.
   for (const [key, value] of Object.entries({ ...FIXTURE_ENV, TICKET_APP_ORIGINS: localAppOrigins(), LINE_AI_ENABLED: "true", LINE_TALK_ENABLED: "true", ...localWorkerSettings() })) {
     await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", key, value]);
+  }
+  // Web Push keys for this run alone. The push service of the test is a server on this computer, at any hour.
+  const push = generateVAPIDKeys();
+  redact(push.privateKey);
+  for (const [key, value] of Object.entries({ WEB_PUSH_PUBLIC_KEY: push.publicKey, WEB_PUSH_PRIVATE_KEY: push.privateKey, WEB_PUSH_SUBJECT: "mailto:team@example.test", WEB_PUSH_LOCAL_ANY_HOUR: "true" })) {
+    await stage(`fixture-env-${key.toLowerCase().replaceAll("_", "-")}`, ["env", "set", `${key}=${value}`]);
   }
   // The LINE fixture bot is sealed with this key, so one that is already set stays.
   const names = (await stage("env-names", ["env", "list", "--names-only"], { capture: true })).split(/\s+/);

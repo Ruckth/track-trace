@@ -81,7 +81,9 @@ async function fixedMonth() {
   // Archived after the drafts are made, so that one of them is held back.
   const dropped = await issue(alice, "Label printer is offline");
   for (const customerId of customers) await admin(internal.customer_reports.draft, { projectId, month, customerId });
-  return { key, projectId, dropped };
+  // The report is the customer's, and the customer has a name of its own beside the names of its people.
+  const customer = (await convex.query(api.tickets.getTicket, { token: staff, id: dropped }))!.customer!.name;
+  return { key, projectId, dropped, customer };
 }
 
 async function shot(page: Page, name: string, fullPage = false) {
@@ -98,7 +100,7 @@ const views = [
 const sideways = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 test("monthly report: a line changed, all sent, taken back, sent, and read and printed by the customer", { timeout: 240_000 }, async () => {
-  const { key, projectId, dropped } = await fixedMonth();
+  const { key, projectId, dropped, customer } = await fixedMonth();
   const copy = staffReportCopy.en;
   const reports = () => convex.query(api.customer_reports.list, { token: staff, projectId });
   const inboxName = (language: "en" | "th") => inboxCopy[language].reports(monthName(month, language), 2);
@@ -107,7 +109,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
   async function drafts(name: string, language: "en" | "th", viewport: { width: number; height: number }) {
     const small = viewport.width < 500;
     const view = await open(await browsers.get(), "staff", language, undefined, { viewport, hasTouch: small, isMobile: small });
-    await view.page.goto(`${baseURL}/staff?project=${key}`);
+    await view.page.goto(`${baseURL}/staff?project=${key}&view=board`);
     await view.page.getByRole("button", { name: new RegExp(`^${words(language, "ticketInbox")}`) }).click();
     const row = view.page.getByRole("button", { name: new RegExp(inboxName(language)) });
     await row.waitFor();
@@ -122,7 +124,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
   try {
     const { page, dialog } = first;
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
-    const mine = dialog.getByRole("listitem").filter({ hasText: "Alice" });
+    const mine = dialog.getByRole("listitem").filter({ hasText: customer });
     await mine.getByText("Also to LINE: Baan Coffee", { exact: true }).waitFor();
     const { version } = (await convex.query(api.tickets.getTicket, { token: staff, id: dropped }))!;
     await convex.mutation(api.tickets.archiveTicket, { token: staff, id: dropped, expectedVersion: version });
@@ -170,7 +172,7 @@ test("monthly report: a line changed, all sent, taken back, sent, and read and p
     assert.deepEqual(first.errors, []);
   } finally { await first.context.close(); }
 
-  const report = (await reports()).find(item => item.customer.includes("Alice"))!;
+  const report = (await reports()).find(item => item.customer === customer)!;
   for (const [name, language, viewport] of views) {
     const small = viewport.width < 500;
     const view = await open(await browsers.get(), "customer", language, undefined, { viewport, hasTouch: small, isMobile: small });

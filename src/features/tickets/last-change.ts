@@ -1,6 +1,6 @@
 /** The last thing this person did to a Ticket. It can be taken back until the Ticket changes again. */
 export type LastChange = {
-  kind: "status" | "assignment" | "withdrawn";
+  kind: "status" | "assignment" | "customer" | "withdrawn";
   /** The Ticket's version after the change. Any newer version ends the offer. */
   version: number;
   /** Reports its own failure. */

@@ -47,21 +47,22 @@ export function ChatList({ days, mine, opening, openingFiles, justSent = false, 
         ? <Message key={item.id} item={item} mine={mine} actions={actions} opening={opening} openingFiles={openingFiles} justSent={item.id === newest} found={item.id === found}
           chosen={chosen === item.id} onChoose={() => setChosen(before => before === item.id ? undefined : item.id)} />
         : item.kind === "new" ? <li key="new" data-slot="chat-new" className="flex items-center gap-2.5 pt-3 text-xs font-semibold text-primary before:h-px before:flex-1 before:bg-primary/50 after:h-px after:flex-1 after:bg-primary/50">{copy.newLine}</li>
-        : <Progress key={item.id} line={item.line} mine={mine} />)}</ol>
+        : item.line.word ? <Progress key={item.id} line={item.line} mine={mine} /> : item.line.node)}</ol>
     </li>)}
   </ol>;
 }
 
-const icons = { started: CircleDot, fixed: CircleCheck, notFixed: RotateCcw, saidFixed: CircleCheck };
+const icons = { started: CircleDot, fixed: CircleCheck, closed: CircleCheck, notFixed: RotateCcw, saidFixed: CircleCheck };
 
 function Progress({ line, mine }: { line: ProgressLine; mine: Side }) {
   const { language, formatDate } = useI18n();
   const copy = useChatCopy();
   const Icon = icons[line.word];
   const customer = mine === "customer";
-  const text = { started: copy.teamStarted, fixed: copy.teamFixed, notFixed: customer ? copy.youNotFixed : copy.customerNotFixed, saidFixed: customer ? copy.youFixed : copy.customerFixed }[line.word];
+  // Any of the customer's people can have said it, so their side reads no "you".
+  const text = { started: copy.teamStarted, fixed: copy.teamFixed, closed: copy.teamClosed, notFixed: customer ? copy.toldNotFixed : copy.customerNotFixed, saidFixed: customer ? copy.toldFixed : copy.customerFixed }[line.word];
   return <li data-slot="chat-progress" data-place={line.id} className="flex items-start justify-center gap-1.5 pt-3 text-xs leading-5 text-muted-foreground">
-    <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", line.word === "started" ? "text-primary" : line.word === "notFixed" ? "text-tone-amber" : "text-tone-emerald")} />
+    <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", line.word === "started" ? "text-primary" : line.word === "notFixed" ? "text-tone-amber" : line.word === "closed" ? "text-muted-foreground" : "text-tone-emerald")} />
     <span>{text}{line.at !== undefined && <> · <time dateTime={new Date(line.at).toISOString()} title={formatDate(line.at)} className="whitespace-nowrap tabular-nums">{clockLabel(language, line.at)}</time></>}</span>
   </li>;
 }

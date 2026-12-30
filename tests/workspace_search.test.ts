@@ -98,7 +98,7 @@ test("customer links restore an open question set", () => {
 test("Project switches clear the previous Project's selection and result context", () => {
   const previous = staffWorkspaceSearch({
     project: "POS", ticket: "abc123", section: "media", q: "printer", view: "focus",
-    filter: "waiting", assignment: "mine", lane: "waiting", archived: true,
+    filter: "waiting", assignment: "mine", customer: "k57cafe", lane: "waiting", archived: true,
   });
   assert.equal(stringifyWorkspaceSearch(projectWorkspaceSearch(previous, "OPS", "table")), "?project=OPS&view=table");
   assert.equal(stringifyWorkspaceSearch(projectWorkspaceSearch(previous, "OPS")), "?project=OPS");
@@ -107,13 +107,19 @@ test("Project switches clear the previous Project's selection and result context
 test("clearing filters restores the default status and assignment in one entry and keeps search, view and Archive", () => {
   const open = { project: "POS", q: "printer", view: "queue" as const, lane: "new" as const, ticket: "t1", section: "media" as const };
   assert.deepEqual(resetWorkspaceFilters({ ...open, filter: "done", assignment: "mine" }, "active"),
-    { project: "POS", q: "printer", view: "queue", lane: "new", ticket: undefined, section: undefined, page: undefined, step: undefined, archived: undefined, filter: undefined, assignment: undefined });
+    { project: "POS", q: "printer", view: "queue", lane: "new", ticket: undefined, section: undefined, page: undefined, step: undefined, archived: undefined, filter: undefined, assignment: undefined, customer: undefined });
   // Assignment alone keeps the open Ticket, as choosing an assignment does.
-  assert.deepEqual(resetWorkspaceFilters({ ...open, assignment: "unassigned" }, "active"), { ...open, archived: undefined, filter: undefined, assignment: undefined });
+  assert.deepEqual(resetWorkspaceFilters({ ...open, assignment: "unassigned" }, "active"), { ...open, archived: undefined, filter: undefined, assignment: undefined, customer: undefined });
   // Board defaults to every status, so an explicit Active scope is the applied one.
   assert.equal(resetWorkspaceFilters({ ...open, view: "board", filter: "active" }, "all").filter, undefined);
   assert.equal(resetWorkspaceFilters({ ...open, filter: "active" }, "active").filter, undefined);
   assert.equal(resetWorkspaceFilters({ ...open, archived: true, filter: "new" }, "active").archived, undefined);
+  // A customer is a filter everywhere, the Archive too, and only staff have it in their address.
+  assert.equal(resetWorkspaceFilters({ ...open, customer: "k57cafe" }, "active").customer, undefined);
+  assert.deepEqual(resetWorkspaceFilters({ ...open, filter: "archive", customer: "k57cafe" }, "active"), { ...open, filter: "archive", customer: undefined });
+  assert.deepEqual(staffWorkspaceSearch(parseWorkspaceSearch("?project=POS&customer=k57cafe")), { project: "POS", customer: "k57cafe" });
+  assert.equal("customer" in staffWorkspaceSearch({ project: "POS", customer: "../x" }) && staffWorkspaceSearch({ project: "POS", customer: "../x" }).customer !== undefined, false);
+  assert.equal("customer" in customerWorkspaceSearch(parseWorkspaceSearch("?project=POS&customer=k57cafe")), false);
   const unchanged = [{ ...open }, { ...open, filter: "archive" as const, assignment: "mine" as const }, { ...open, archived: true as const }];
   for (const search of unchanged) assert.equal(resetWorkspaceFilters(search, "active"), search);
 });

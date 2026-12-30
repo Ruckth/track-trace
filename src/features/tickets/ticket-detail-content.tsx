@@ -1,4 +1,4 @@
-import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote } from "lucide-react";
+import { Archive, ArrowRight, CalendarDays, ChevronDown, Ellipsis, FileCode2, Flag, History, ListPlus, MessageCircleQuestion, Paperclip, Pencil, RotateCcw, StickyNote, Users } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AgainMark } from "@/components/again-mark";
 import { AnnotationList, DescriptionWithTags } from "@/components/annotation-notes";
@@ -45,18 +45,25 @@ import { useExplorerCopy } from "@/lib/explorer-copy";
 import { useStepCopy } from "@/lib/step-copy";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { useCustomersCopy } from "@/features/customers/customers-copy";
 import { bangkokDay, shortDay } from "../../../shared/planned-day";
 import { TicketDayEdit, type DayEditHandle } from "./ticket-day-edit";
 import { useMinute } from "@/lib/use-minute";
 import type { PanelProps } from "./ticket-detail-panel";
 import { useNewestPage } from "@/features/pages/adapters/pages";
 import { PageAhead } from "@/features/pages/page-ahead";
+import { KindControl } from "@/features/quotes/kind-control";
+import { RequestPanel } from "@/features/quotes/request-panel";
 import { StaffAsks } from "@/features/questions/staff-asks";
 import { StaffTicketRead } from "./staff-ticket-read";
 import { urgencyBand } from "@/lib/urgency-score";
 
 const MediaViewer = lazyWithPreload(() => import("@/components/media-viewer").then(module => module.MediaViewer));
+// Staff only: neither these nor their words travel with a customer's screens.
+const TicketSame = lazy(() => import("@/features/same/ticket-same").then(module => ({ default: module.TicketSame })));
+const SameButton = lazy(() => import("@/features/same/ticket-same").then(module => ({ default: module.SameButton })));
 const TicketSteps = lazy(() => import("@/features/steps/ticket-steps").then(module => ({ default: module.TicketSteps })));
+const TicketCustomerDialog = lazy(() => import("@/features/customers/screens").then(module => ({ default: module.TicketCustomerDialog })));
 const TicketPages = lazy(() => import("./ticket-pages").then(module => ({ default: module.TicketPages })));
 
 export function DetailContent(props: PanelProps & { ticket: Ticket; heading: string; onViewerChange: (handle: MediaViewerHandle | null) => void }) {
@@ -78,6 +85,8 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [assigning, setAssigning] = useState(false);
+  const customers = useCustomersCopy();
+  const [choosing, setChoosing] = useState(false);
   const [mediaOpen, setMediaOpen] = useState(initialSection === "media");
   const [mediaIndex, setMediaIndex] = useState(0);
   const firstFile = ticket.media.at(0);
@@ -217,6 +226,11 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     className={cn("px-1.5", passed ? "text-tone-red" : "text-muted-foreground")} onClick={() => void changeEdit(edit === "day" ? null : "day")}>
     <CalendarDays aria-hidden />{day === undefined ? staffCopy.setDay : (passed ? staffCopy.wasDue : staffCopy.readyOn)(shortDay(day, language))}
   </Button>;
+  const customerName = ticket.customer ? [ticket.customer.name, ticket.customer.person].filter(Boolean).join(" · ") : customers.noCustomer;
+  const customerControl = <Button type="button" data-customer-of={ticket._id} size="sm" variant="ghost" wrap className={cn("min-w-0 px-1.5", !ticket.customer && "text-muted-foreground")} hint={customers.changeCustomer}
+    aria-label={`${customers.customer} · ${customerName}`} aria-haspopup="dialog" onClick={() => setChoosing(true)}>
+    <Users aria-hidden className="text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{customerName}</span>
+  </Button>;
   const moveOn = () => {
     if (props.statusBusy) return;
     statusPressed.current = true;
@@ -226,20 +240,24 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
     <span className="me-2 inline-flex min-h-control-sm items-center gap-1.5 text-control font-medium"><Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       {t("archivedOn", { date: formatDate(ticket.archivedAt ?? ticket.updatedAt) })}</span>
     <TicketStatusMark status={ticket.status} />
+    <span className="inline-flex min-w-0 items-center gap-1.5 px-1.5 text-control"><Users aria-hidden className="size-4 shrink-0 text-muted-foreground" /><span className="min-w-0 [overflow-wrap:anywhere]">{customerName}</span></span>
   </> : <>
     {/* On phones the two status controls keep their own line. */}
     <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5 max-sm:w-full">
       <StatusMenu status={ticket.status} busy={props.statusBusy} number={number} onSelect={status => props.onMove(ticket._id, status)} />
       {/* A plan that waits has its own "Approve and start", so the page never shows two ways to begin.
           While the customer has the next step or a form is open, moving on is possible but not the obvious thing to do.
+          A Request that is not agreed yet has its own next step below.
           After Resolve the filled button leads to the next Ticket, and Reopen is a button of its own: a second Enter never undoes the work. */}
       {!planWaits(ticket) && <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
         {done && <Button variant="outline" aria-disabled={props.statusBusy || undefined} className={busyControl} aria-label={t(primary.label) + " · " + number} onClick={moveOn}>{t(primary.label)}</Button>}
-        {(!done || props.onNext) && <Button key="next" variant={edit || ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
+        {(!done || props.onNext) && <Button key="next" variant={edit || !done && ticket.needs || ticket.status === "waiting" && !customerReplied(ticket) ? "outline" : "default"}
           aria-disabled={!done && props.statusBusy || undefined} className={busyControl} aria-label={done ? undefined : t(primary.label) + " · " + number}
           onClick={done ? props.onNext : moveOn}>{done ? t("detailNext") : t(primary.label)}<ArrowRight aria-hidden className="max-sm:hidden" /></Button>}
       </div>}
     </div>
+    {customerControl}
+    <KindControl key={ticket._id} ticket={ticket} />
     {urgencyControl}
     {dayControl}
     <TicketAssignmentButton ticket={ticket} open={assigning} onToggle={() => setAssigning(!assigning)} />
@@ -255,6 +273,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       </div>}
     </header>
     <TicketOpened ticket={ticket} />
+    <Suspense fallback={null}><TicketSame key={ticket._id} ticket={ticket} onOpenTicket={props.onOpenTicket} /></Suspense>
     {!archived && edit === "content" && <DetailEdit item={ticket} staff operations={operations} onClose={finishEdit} />}
     {!archived && <StaffTicketRead key={ticket._id} id={ticket._id} />}
     <StaffAsks ticket={ticket} facts={facts} lastChange={!archived && <LastChange ticket={ticket} returnFocus={() => document.getElementById(props.heading)} />}>
@@ -262,6 +281,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       {!archived && edit === "urgency" && <TicketUrgencyEdit ref={urgencyForm} item={ticket} operations={operations} onClose={finishEdit} />}
       {!archived && !done && edit === "day" && <TicketDayEdit ref={dayForm} item={ticket} operations={operations} onClose={finishEdit} />}
       <TicketAssignment ticket={ticket} open={assigning} />
+      {!archived && ticket.kind === "request" && <RequestPanel key={ticket._id} ticket={ticket} />}
       {/* What was done the last time is read before anything else, so nobody has to look for it. */}
       {!!ticket.cameBack && !done && !archived && <ClosingLines ticketId={ticket._id} labels={staffCopy} last={language === "th" ? "ครั้งก่อน" : "Last time"} />}
       <div className="space-y-1.5">{description}</div>
@@ -273,7 +293,7 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       <Button disabled={busy} onClick={changeLifecycle}><RotateCcw />{busy ? staffCopy.restoring : t("restore")}</Button>
       {error && <Notice>{error}</Notice>}
     </div> : <TicketConversation ticket={ticket} onOpenPage={openPage} onOpenMedia={openThreadMedia} onOpenEvidence={openThreadEvidence} evidenceRequest={evidenceRequest}
-      focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} />}
+      focusReply={replyWanted} onReplyFocused={() => setReplyWanted(false)} note={props.note} />}
     <div className="border-t pt-1.5">
       {ticket.media.length > 0 && <Disclosure summaryRef={mediaButton} icon={<Paperclip aria-hidden />} title={t("detailMedia", { count: ticket.media.length })}
         aside={!mediaOpen && <>
@@ -315,8 +335,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
       ]}>
         {!archived && !ticket.steps && !planning && ticket.status !== "done" && <Button type="button" variant="ghost" size="sm" className="text-muted-foreground"
           hint={stepCopy.addSteps} onClick={() => setPlanning(true)}><ListPlus aria-hidden />{stepCopy.steps}</Button>}
+        {!archived && !ticket.same && <Suspense fallback={null}><SameButton key={ticket._id} ticket={ticket} /></Suspense>}
       </DisclosureRow>
     </div>
+    {choosing && <Suspense fallback={null}><TicketCustomerDialog ticket={ticket} onClose={() => setChoosing(false)} onShowCustomer={props.onShowCustomer} /></Suspense>}
     {newest && <PageAhead key={newest.pageId} ticketId={ticket._id} pageId={newest.pageId} />}
     <AlertDialog open={confirming} onOpenChange={setConfirming} title={staffCopy.archiveTitle(number)}
       description={t("archiveConfirm")} confirmLabel={t("archiveAction")}
@@ -330,10 +352,10 @@ export function DetailContent(props: PanelProps & { ticket: Ticket; heading: str
 /** Who opened the Ticket and how long ago, and whether the customer had the last word. The exact dates are in its history. */
 function TicketOpened({ ticket }: { ticket: Ticket }) {
   const { language, formatDate } = useI18n();
-  const copy = useStaffCopy();
+  const copy = useStaffCopy(), customers = useCustomersCopy();
   const now = useMinute();
   return <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground"><span>
-    {copy.origin[ticket.origin]}{ticket.createdVia ? ` ${copy.via[ticket.createdVia]}` : ""}
+    {copy.origin[ticket.origin]}{ticket.createdVia ? ` ${copy.via[ticket.createdVia]}` : ""}{ticket.toldVia ? `, ${customers.how[ticket.toldVia]}` : ""}
     {" · "}<time dateTime={new Date(ticket.createdAt).toISOString()} title={formatDate(ticket.createdAt)}>{formatRelativeTime(ticket.createdAt, now, language)}</time></span>
     {/* The status can still say "Waiting for customer" when the answer is here. */}
     <TicketCustomerReply item={ticket} />

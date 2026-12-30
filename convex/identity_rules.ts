@@ -3,7 +3,7 @@
  * unit tests: admission decisions, username and password policy, saved
  * recovery codes and invitation secrets. No database or network access.
  */
-import type { Actor, StaffRole } from "./authz";
+import { customerActor, type Actor, type StaffRole } from "./authz";
 
 export { checkNewPassword, PASSWORD_MIN_CODE_POINTS, PASSWORD_MAX_CODE_POINTS, type PasswordProblem } from "../shared/password-policy";
 export const USERNAME_MIN = 3;
@@ -153,12 +153,12 @@ type PrincipalLike = { userId: string; status: "active" | "disabled"; generation
  * belongs to the admitted user, the admission is unrevoked, and the principal
  * is active at the admitted generation. Every failure is SESSION_EXPIRED.
  */
-export function actorFromAdmission<StaffId extends string, CustomerId extends string>(input: {
+export function actorFromAdmission<StaffId extends string, CustomerId extends string, BusinessId extends string = string>(input: {
   sessionUserId: string | null;
   admission: AdmissionLike<StaffId, CustomerId> | null;
   staff?: (PrincipalLike & { role: StaffRole }) | null;
-  customer?: PrincipalLike | null;
-}): Actor<CustomerId, StaffId> {
+  customer?: (PrincipalLike & { businessId?: BusinessId }) | null;
+}): Actor<CustomerId, StaffId, BusinessId> {
   const { sessionUserId, admission } = input;
   if (!sessionUserId || !admission || admission.revokedAt !== undefined || admission.userId !== sessionUserId) {
     throw new Error("SESSION_EXPIRED");
@@ -169,7 +169,7 @@ export function actorFromAdmission<StaffId extends string, CustomerId extends st
     return { role: "staff", staffId: admission.staffId, staffRole: input.staff!.role };
   }
   if (admission.principal === "customer" && admission.customerId && live(input.customer)) {
-    return { role: "customer", customerId: admission.customerId };
+    return customerActor({ _id: admission.customerId, businessId: input.customer!.businessId });
   }
   throw new Error(admission.principal === "pending" ? "IDENTITY_PENDING" : "SESSION_EXPIRED");
 }

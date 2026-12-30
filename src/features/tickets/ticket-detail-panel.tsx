@@ -25,11 +25,15 @@ export type DetailNavigation = {
   onClose: () => void;
   onPrevious?: () => void;
   onNext?: () => void;
+  /** Staff: another Ticket named on this one. */
+  onOpenTicket?: (id: Id<"tickets">) => void;
   inline?: boolean;
   focusMode?: boolean;
   onToggleFocus?: () => void;
   inResults?: boolean;
   initialSection?: "summary" | "media" | "reply" | "details" | null;
+  /** Staff: the team note an alert opened this Ticket at. */
+  note?: string;
   /** Opens a template page over this Ticket. */
   onOpenPage?: (pageId: Id<"ticketPages">) => void;
   /** What lies over this Ticket, such as an open page. Inside, so closing it never closes the Ticket too. */
@@ -42,6 +46,7 @@ export type StaffDetailActions = {
   onArchive: (id: Id<"tickets">) => Promise<void>;
   /** Resolves false when the restore outcome is unconfirmed; the Ticket then stays open. */
   onRestore?: (id: Id<"tickets">) => Promise<boolean | void>;
+  onShowCustomer?: (businessId: Id<"businesses">) => void;
 };
 export type PanelProps = DetailNavigation & StaffDetailActions & {
   ticket: Ticket | null | undefined; ticketId: string | null;

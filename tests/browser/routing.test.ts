@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import type { Page } from "playwright";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { routingFieldCopy } from "../../src/features/routing/routing-field-copy";
 import { baseURL, convex, copy, open, seed, suiteBrowser } from "./harness";
 import { capture } from "../../scripts/browser-evidence";
 
@@ -70,7 +71,7 @@ test("named staff use rules, review, Mine and manual holds while the customer se
       const options = customer.page.getByRole("button", { name: /^ตัวเลือก/ });
       const product = customer.page.getByRole("combobox", { name: "ผลิตภัณฑ์", exact: true });
       const symptom = customer.page.getByRole("combobox", { name: "อาการ", exact: true });
-      const restricted = customer.page.getByRole("checkbox", { name: "ให้เจ้าหน้าที่เลือกผู้รับผิดชอบเอง" });
+      const restricted = customer.page.getByRole("checkbox", { name: routingFieldCopy.th.restricted });
       await options.waitFor();
       assert.equal(await product.isVisible(), false);
       assert.equal(await symptom.isVisible(), false);

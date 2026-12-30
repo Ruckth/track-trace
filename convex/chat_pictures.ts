@@ -18,7 +18,7 @@ import { mediaFilesHost, storeChatFile, withAddresses } from "./domain/media_fil
 import { readableTicket, requireWritableTicket } from "./domain/operations";
 import { requireUsableProject } from "./domain/projects";
 import { CHAT_PICTURE_BYTES, CHAT_PICTURE_SIDE, CHAT_PICTURES } from "../shared/chat-picture";
-import { PAGE_START, PAGE_START_YES } from "../shared/page-questions";
+import { asksToStart } from "../shared/page-questions";
 import { assertPreparedRaster } from "../shared/raster-structure";
 import { retentionHeld } from "../shared/pilot-settings";
 import { checkRequest } from "../shared/signing";
@@ -86,7 +86,7 @@ async function pageNewsFor(ctx: QueryCtx, ticket: Doc<"tickets">, page: Doc<"tic
   const ask = (await ticketAsks(ctx, ticket._id)).find(item => item.pageId === page._id);
   if (page.priced) {
     // "Price accepted" needs the question that says which answer is a yes.
-    const accepts = !!ask && (await askQuestions(ctx, ask._id)).some(question => question.id === PAGE_START && question.options.some(option => option.id === PAGE_START_YES));
+    const accepts = !!ask && asksToStart(await askQuestions(ctx, ask._id));
     return { ...chat, kind: "price" as const, accepts };
   }
   if (ask) return { ...chat, kind: "questions" as const };

@@ -5,7 +5,10 @@
  */
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import type { api } from "../convex/_generated/api";
+import { bangkokDay } from "./planned-day";
+import type { TOLD_VIA } from "./customers";
 import type { Closing } from "./ticket-closing";
+import type { Price, TicketKind } from "./request";
 import { inputError, TicketCliError, TicketError } from "./ticket-errors";
 import { formatTicketNumber } from "./ticket-numbers";
 import { isTicketStatus, toPublicTicketStatus, toStoredTicketStatus, type TicketStatus } from "./ticket-status-words";
@@ -23,6 +26,8 @@ type ChangeResult = AgentResult<"change">[number];
 export type { TicketStatus } from "./ticket-status-words";
 export type { Closing } from "./ticket-closing";
 export type TicketRow = Public<AgentResult<"find">["tickets"][number]>;
+type TodayResult = AgentResult<"today">;
+export type TodayProject = Omit<TodayResult, "groups"> & { groups: Array<Omit<TodayResult["groups"][number], "tickets"> & { tickets: TicketRow[] }> };
 export type FoundTickets = Omit<AgentResult<"find">, "tickets"> & { tickets: TicketRow[] };
 export type Ticket = Omit<Public<ReadResult>, "missing" | "history"> & {
   history: Array<Omit<ReadResult["history"][number], "from" | "to"> & { from?: TicketStatus; to?: TicketStatus }>;
@@ -33,7 +38,7 @@ export type Overview = Omit<AgentResult<"overview">, "mine" | "projects"> & {
   mine: TicketRow[];
 };
 export type CreatedTicket = { ticket: string; created: boolean; status: string; version: number; requestId: string };
-export type TicketPreview = { ticket: { project: string | null; title: string; description: string; media: unknown[] } };
+export type TicketPreview = { ticket: { project: string | null; title: string; description: string; customer?: string; media: unknown[] } };
 
 /** `open` stands for every status except resolved. */
 export type StatusFilter = TicketStatus | "open";
@@ -41,19 +46,34 @@ export type FindInput = {
   text?: string; status?: StatusFilter[]; project?: string[];
   /** `me`, `none` or a staff member's name. */
   assignee?: string;
+  /** The whole name or the id of a customer, or of one of its people. */
+  customer?: string;
   archived?: boolean; limit?: number; after?: string;
 };
 export type ReadOptions = { messages?: number; history?: number };
-export type CreateInput = { title: string; description?: string; project?: string; image?: string[]; requestId?: string };
+export type CreateInput = { title: string; description?: string; project?: string; image?: string[]; requestId?: string;
+  /** Who the Ticket is for: the whole name or the id of a customer, or of one of its people. They can read it. */
+  customer?: string;
+  /** How the customer told us. */
+  via?: (typeof TOLD_VIA)[number];
+};
 export type ReplyInput = { body: string; ask?: boolean; link?: string; requestId?: string };
 export type UpdateInput = {
-  status?: TicketStatus; assignee?: string; urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
+  status?: TicketStatus; assignee?: string;
+  kind?: TicketKind;
+  /** A Request's price. It waits for an Owner's OK, which no agent gives. */
+  price?: Price;
+  /** Whom the Ticket is for from now on; null for nobody. The customer it had can not read it any more. */
+  customer?: string | null;
+  urgency?: number | null; tag?: string[]; untag?: string[]; archived?: boolean;
   /** The day it will be ready, `2027-01-14`; null removes it. `why` says why it moved, and the customer reads it. */
   ready?: string | null; why?: string;
   /** Replacing text needs `expectedVersion` from a read. */
   title?: string; description?: string; expectedVersion?: number;
   /** What the customer reads about the fix. Only with status resolved, on one Ticket. */
   closing?: Closing;
+  /** The version that fixed them, by name. Only with status resolved. */
+  fixedIn?: string;
 };
 
 const OPEN: TicketStatus[] = ["new", "acknowledged", "in_progress", "waiting_for_customer"];
@@ -109,9 +129,21 @@ export abstract class AgentTickets {
     const statuses = input.status?.flatMap(status => status === "open" ? OPEN : [ticketStatus(status)]).map(toStoredTicketStatus);
     const result = await this.send("find", defined({
       text: input.text, projectKeys: input.project, statuses: statuses && [...new Set(statuses)],
-      assignee: input.assignee, archived: input.archived, limit: input.limit, after: input.after,
+      assignee: input.assignee, customer: input.customer, archived: input.archived, limit: input.limit, after: input.after,
     }));
     return { ...result, tickets: result.tickets.map(publicRow) };
+  }
+
+  /** What needs you today, or with `team` everybody, grouped as the app's Today. One call for each Project. */
+  async today(input: { project?: string; team?: boolean } = {}): Promise<TodayProject[]> {
+    const keys = input.project ? [input.project] : (await this.send("overview", {})).projects.map(project => project.key);
+    const day = bangkokDay(Date.now());
+    const projects: TodayProject[] = [];
+    for (const projectKey of keys) {
+      const found = await this.send("today", defined({ projectKey, team: input.team, day }));
+      projects.push({ ...found, groups: found.groups.map(group => ({ ...group, tickets: group.tickets.map(publicRow) })) });
+    }
+    return projects;
   }
 
   /** Every match, page by page. Search is ranked and has one page, so filter words in the loop. */
@@ -148,8 +180,28 @@ export abstract class AgentTickets {
     return Array.isArray(refs) ? rows : rows[0];
   }
 
+  /** Adds a version, or with `change` changes one. `day` is `2027-01-14`; left out: today, or the day it has. */
+  async version(project: string, name: string, input: { day?: string; note?: string; change?: boolean } = {}) {
+    return await this.send("version", defined({ project, name, ...input }));
+  }
+
+  /** A note only the team sees. Idempotent per `requestId`; a failure carries the id to retry with. */
+  async note(ref: string, body: string, given?: string): Promise<AgentResult<"note"> & { requestId: string }> {
+    const requestId = this.requestId(given);
+    try {
+      return { ...await this.send("note", { ref: canonical(ref), body, requestId }), requestId };
+    } catch (error) {
+      throw error instanceof TicketCliError ? new TicketError(error, requestId) : error;
+    }
+  }
+
+  /** Puts Tickets of one Project under one shared problem, which only the team sees. Repeating it changes nothing. */
+  async same(refs: string[]): Promise<AgentResult<"same">> {
+    return await this.send("same", { refs: refs.map(canonical) });
+  }
+
   /** Writes to the customer. `ask` waits for their answer; `changes` apply in the same transaction. */
-  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing"> = {}): Promise<ChangedTicket & { requestId: string }> {
+  async reply(ref: string, input: string | ReplyInput, changes: Pick<UpdateInput, "status" | "closing" | "fixedIn"> = {}): Promise<ChangedTicket & { requestId: string }> {
     const { body, ask, link, requestId: given } = typeof input === "string" ? { body: input } as ReplyInput : input;
     const requestId = this.requestId(given);
     try {

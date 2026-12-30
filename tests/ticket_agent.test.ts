@@ -53,8 +53,8 @@ test("find maps public statuses, repeatable flags and earlier spellings to one c
   assert.deepEqual(calls.find(call => call.path === "agent:find")?.args, { text: "paper jam", projectKeys: ["POS", "APP"], statuses: ["waiting", "done"], limit: 5 });
   const [head, columns, line] = stdout.split("\n");
   assert.equal(head, "1 Ticket; more: --after POS-0012");
-  assert.equal(columns, "ref,status,version,urgency,assignee,tags,ready,updated,title");
-  assert.match(line, /^POS-0012,waiting_for_customer,3,80,Nok,a;b,,\w+,Printer, "till" POS-0012$/);
+  assert.equal(columns, "ref,status,version,urgency,assignee,customer,tags,ready,updated,title");
+  assert.match(line, /^POS-0012,waiting_for_customer,3,80,Nok,,a;b,,\w+,Printer, "till" POS-0012$/);
   await run(["find", "--status", "open"]);
   assert.deepEqual(calls.at(-1)?.args, { statuses: ["new", "acknowledged", "in_progress", "waiting"] });
 });
@@ -138,6 +138,37 @@ test("the lines about a fix travel with the change that resolves one Ticket, and
   assert.match(stdout, /Resolved with \(the customer reads this\):\n  Problem: It stopped\.\n  Changed: New cable\.\nTheir LINE group reads Thai \(th\)/);
 });
 
+test("the customer travels as it was typed, and a list, a Ticket and a dry run say who it is", async () => {
+  const unclear = new Refusal({ code: "CUSTOMER_NOT_FOUND", detail: 'No customer in POS is called "baan". Near: "Baan Suan Clinic" (b1).' });
+  const { run, calls, client } = deployment({
+    "agent:find": ({ customer }) => customer === "baan" ? unclear : { tickets: [row("POS-0001", { customer: "Rim Nam Dental Co., Ltd." })], hasMore: false, customer: "Rim Nam Dental Co., Ltd." },
+    "agent:change": args => (args.refs as string[]).map(ref => row(ref, { previousStatus: "waiting", changed: true })),
+    "agent:read": () => [{ ...row("POS-0001", { customer: "Baan Suan Clinic" }), person: "Nok", toldVia: "phone", missing: false, description: "", origin: "staff", canReply: true, moreMessages: false,
+      messages: [{ role: "customer", body: "It works.", at: NOW, by: "Som" }], files: [], notes: [], pages: [], history: [] }],
+    "tickets:createTextTicket": () => ({ created: true, ticket: { projectKey: "POS", ticketNumber: 4, version: 0, status: "new" } }),
+  });
+  const found = (await run(["find", "--customer", "rim nam dental"])).stdout.split("\n");
+  assert.deepEqual(calls.at(-1)?.args, { customer: "rim nam dental" });
+  assert.equal(found[0], "1 Ticket for Rim Nam Dental Co., Ltd.; no more");
+  // A comma would move every column after it.
+  assert.match(found[2], /^POS-0001,waiting_for_customer,3,,,Rim Nam Dental Co. Ltd.,,,\w+,Printer/);
+  assert.match((await run(["get", "POS-0001"])).stdout, /\nCustomer: Baan Suan Clinic, Nok \(told us by phone\)\n[\s\S]*\[2026-12-20T12:00Z customer, Som\]\n    It works\./);
+  await run(["update", "POS-0001", "--customer", "Baan Suan Clinic"]);
+  assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001"], customer: "Baan Suan Clinic" });
+  await run(["update", "POS-0001", "--customer", "none"]);
+  assert.deepEqual(calls.at(-1)?.args, { refs: ["POS-0001"], customer: null });
+  await run(["create", "--project", "POS", "--title", "Till", "--customer", "Nok", "--via", "visit"]);
+  assert.deepEqual(calls.at(-1)?.args, { title: "Till", description: "", requestId: "generated-id", projectKey: "POS", customer: "Nok", toldVia: "visit" });
+  const written = calls.filter(call => call.path === "tickets:createTextTicket").length;
+  assert.match((await run(["create", "--project", "POS", "--title", "Till", "--customer", "rim nam dental", "--dry-run"])).stdout, /^valid, not created: project POS, 0 images\nTitle: Till\nCustomer: Rim Nam Dental Co., Ltd\.\n$/);
+  const refused = await run(["create", "--project", "POS", "--title", "Till", "--customer", "baan", "--dry-run"]);
+  assert.equal(refused.exitCode, EXIT.invalidInput);
+  assert.match(refused.stderr, /^error CUSTOMER_NOT_FOUND: No customer in POS is called "baan"\. Near: "Baan Suan Clinic" \(b1\)\.\n/);
+  assert.equal(calls.filter(call => call.path === "tickets:createTextTicket").length, written);
+  for await (const _ of client.each({ customer: "rim nam dental", status: ["open"] })) break;
+  assert.deepEqual(calls.at(-1)?.args, { customer: "rim nam dental", statuses: ["new", "acknowledged", "in_progress", "waiting"], limit: 50 });
+});
+
 test("a failed reply prints the request id that makes the retry safe", async () => {
   const { run, calls } = deployment({ "agent:change": () => new Refusal(undefined, "boom") });
   const { stderr, exitCode } = await run(["reply", "POS-0001", "Fixed,", "thanks", "--status", "resolved"]);
@@ -214,9 +245,9 @@ test("tool definitions, command flags and help come from the same operations", a
   const tools = ticketTools();
   assert.deepEqual(tools.map(tool => tool.name), OPERATIONS.map(item => `ticket_${item.name}`));
   for (const tool of tools) assert.equal(tool.input_schema.additionalProperties, false);
-  assert.ok(JSON.stringify(tools).length < 6_000, "definitions stay cheap to keep in context");
+  assert.ok(JSON.stringify(tools).length < 7_325, "definitions stay cheap to keep in context");
   const { stdout: help } = await run(["help"]);
-  assert.ok(help.length < 3_700, `help is ${help.length} characters`);
+  assert.ok(help.length < 4_114, `help is ${help.length} characters`);
   for (const item of OPERATIONS) for (const [key, field] of Object.entries(item.fields)) {
     assert.ok(help.includes(field.positional ? key : `--${key}`), `${item.name} ${key}`);
   }

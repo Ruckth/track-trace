@@ -26,7 +26,7 @@ export function ticketKey(env: NodeJS.ProcessEnv) {
 /** The commands a key covers go through one HTTP route; the others need a person's sign-in. */
 export function keyUnsupported(command: string) {
   return authError("KEY_UNSUPPORTED", `\`${command}\` needs a staff sign-in, not a Ticket key.`,
-    "A key covers home, find, get, update, reply and create without images. Unset TICKET_KEY to use the saved sign-in.");
+    "A key covers home, today, find, get, update, reply and create without images. Unset TICKET_KEY to use the saved sign-in.");
 }
 
 /** The deployment's HTTP origin. Convex serves it beside the function URL. */

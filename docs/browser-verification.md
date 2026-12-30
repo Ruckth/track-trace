@@ -201,14 +201,17 @@ pull request, pushes to `main` and manual dispatch, on `ubuntu-24.04`, Node 24
 and the lockfile's pnpm and Playwright. It has read-only `contents` permission,
 no secrets, and `persist-credentials: false`.
 
-Three jobs each seed a disposable backend. The composer job covers the composer,
+Four jobs each seed a disposable backend. The composer job covers the composer,
 accessibility, routing, components, encoders and Explorer. The chat job covers
-the customer chat and the component gallery. The workspace job covers the rest of
-the workflow checks and runs the advisory visual pilot.
+the customer chat and the component gallery. The customers job covers what
+customers and staff tell each other: LINE, closing, news, reports, prices and
+notes. The workspace job covers the rest of the workflow checks and runs the
+advisory visual pilot.
 `browser-workflows` passes when all jobs pass. Each shard publishes its own
 sanitized failure evidence. To reproduce one, run
-`pnpm test:browser --suite composer`, `--suite chat` or `--suite workspace`.
-The aggregate check logs the matrix result and fails when either shard
+`pnpm test:browser --suite composer`, `--suite chat`, `--suite customers` or
+`--suite workspace`.
+The aggregate check logs the matrix result and fails when any shard
 fails or is cancelled. Track runs superseded by a newer PR push separately
 when collecting rehearsal results.
 

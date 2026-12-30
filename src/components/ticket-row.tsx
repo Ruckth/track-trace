@@ -36,7 +36,7 @@ export function TicketRow<Key extends string = Id<"tickets">>({ as: Element = "d
   reference: string;
   /** One chip after the title. */
   trailing?: ReactNode;
-  excerpt?: string;
+  excerpt?: ReactNode;
   excerptId?: string;
   facts?: ReactNode;
   /** Their own line on phones, beside the facts on larger screens. */

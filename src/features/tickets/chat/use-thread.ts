@@ -28,15 +28,17 @@ const hasArrived = ({ sent }: Outgoing, shown: TicketMessage[]) => {
  * What the chat shows, in order. It stands outside the hook so that the compiler keeps the result
  * while somebody types: built inside, every letter made new lists and drew every message again.
  */
-function threadOf({ ticket, role, words, results, complete, outgoing, progress, newFrom }: {
-  ticket: Ticket; role: Side; words: { key: string; team: string }; results: TicketMessage[];
+export function threadOf({ ticket, role, words, other, results, complete, outgoing, progress, newFrom }: {
+  ticket: Ticket; role: Side; words: { key: string; team: string };
+  /** For somebody without a name. */
+  other: string; results: TicketMessage[];
   complete: boolean; outgoing: Outgoing[]; progress: ReturnType<typeof useTicketProgress>; newFrom?: number;
 }) {
   // A question that still waits stands above the reply box, so the thread does not repeat it.
   // The questions of a plan came with its page, which is shown only here.
   const waiting = new Set(ticket.openAsks?.map(ask => ask.id));
   const shown = results.filter(message => !message.ask || message.link || !waiting.has(message.ask.id));
-  const nameOf = ({ keyName, lineName, lineTeam }: TicketMessage) => keyName ? `${words.key} ${keyName}`
+  const nameOf = ({ by, keyName, lineName, lineTeam }: TicketMessage) => by !== undefined ? by || other : keyName ? `${words.key} ${keyName}`
     : lineName !== undefined ? ["LINE", lineName, lineTeam && words.team].filter(Boolean).join(" · ") : undefined;
   const entryOf = (message: TicketMessage): Entry => ({
     id: message._id, role: message.role, at: message._creationTime, message, name: nameOf(message), ...(isSending(message) ? { open: true, request: requestOf(message) } : {}),
@@ -47,13 +49,13 @@ function threadOf({ ticket, role, words, results, complete, outgoing, progress, 
     if (!known.has(message._id)) entries.push({ ...entryOf(message), ...(entry.state === "failed" ? { failed: entry } : { upload: entry.upload, again: Boolean(entry.sent) }) });
   }
   // The text the issue began with is its first message. Staff read it above the chat.
-  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt });
+  if (role === "customer" && complete) entries.unshift({ id: "opening", role: ticket.origin, at: ticket.createdAt, name: ticket.sentBy === "" ? other : ticket.sentBy });
   const lines = progress && progressLines(progress, {
-    since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed",
+    since: complete ? 0 : results.at(-1)?._creationTime, confirmed: ticket.status === "done" && ticket.customerCheck === "confirmed", declined: ticket.declined,
   });
   const days = chatDays(entries, lines ?? [], { mine: role, newFrom });
   /** A waiting question is read aloud when it comes, as a message is. */
-  return { shown, asked: results.find(message => message.ask && !shown.includes(message)), entries, days };
+  return { shown, asked: results.find(message => message.ask && !shown.includes(message)), entries, days, lines };
 }
 
 /** Everything a conversation shows and needs to answer in it. Staff and customers lay it out in their own way. */
@@ -66,7 +68,7 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
   /** Opened to answer: the cursor goes to the reply box once it is ready. */
   replyWanted?: boolean; onReplyFocused?: () => void;
 }) {
-  const { language } = useI18n();
+  const { language, t } = useI18n();
   const { messages, send: sendMessage } = useConversation(ticket._id);
   const progress = useTicketProgress(ticket._id);
   const [justSent, setJustSent] = useState(false);
@@ -94,7 +96,7 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
     : undefined;
 
   const words = ticketHistoryCopy[language];
-  const { shown, asked, entries, days } = threadOf({ ticket, role, words, results: messages.results, complete, outgoing, progress, newFrom });
+  const { shown, asked, entries, days, lines } = threadOf({ ticket, role, words, other: t("threadOther"), results: messages.results, complete, outgoing, progress, newFrom });
 
   const replyReady = Boolean(replyWanted) && !loading && (!hasQuestion || Boolean(question));
   const answerable = Boolean(currentAnswer);
@@ -114,7 +116,7 @@ export function useThread({ ticket, role, textarea, outgoing = NONE_ON_THE_WAY, 
   }
 
   return {
-    messages, send, draft, state, loading, complete, writable, canQuote, shown, asked, entries, days, justSent, arrived, needsAnswer, currentAnswer, question, quote,
+    messages, send, draft, state, loading, complete, writable, canQuote, shown, asked, entries, days, lines, justSent, arrived, needsAnswer, currentAnswer, question, quote,
     /** Binds what is written to the question that is open now. */
     answer: () => {
       draft.update({ answer: currentAnswer });

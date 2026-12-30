@@ -1,4 +1,5 @@
 import { fixtures, identityTest, whoami } from "./identity-harness";
+import { ticketSearchFields } from "../../shared/search-pieces";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { api, internal } from "../../convex/_generated/api";
 import schema from "../../convex/schema";
@@ -62,7 +63,7 @@ test("page size is bounded and the summary projection excludes heavy and private
   expect(row).toMatchObject({ excerpt: "x".repeat(120), mediaCount: 1, annotationCount: 25, openedByStaff: true });
   expect(Object.keys(row).sort()).toEqual(["_id", "annotationCount", "createdAt", "excerpt", "lifecycle", "mediaCount", "openedByStaff", "projectId", "projectKey", "status", "tagIds", "tags", "ticketNumber", "title", "updatedAt", "version"].sort());
   expect(JSON.stringify(row).length).toBeLessThan(800);
-  expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|\/m\/|annotations|searchText/);
+  expect(JSON.stringify(result)).not.toMatch(/ownerCustomerId|actorCustomerId|sessionId|fake-private-key|\/m\/|annotations|searchText|searchPieces/);
 });
 
 test("a customer's row has the first photo, a video only without one, and an address of their own", async () => {
@@ -194,7 +195,7 @@ test("detail projection excludes ownership and internal purge/search fields", as
   await t.run(ctx => ctx.db.patch(seed.tickets[1], { purgeBlocked: true }));
   const detail = await t.query(api.tickets.getTicket, { token: alice, id: seed.tickets[1] });
   expect(detail).toMatchObject({ description: "Deterministic local text-only example", media: [], annotations: [] });
-  for (const field of ["ownerCustomerId", "purgeBlocked", "searchText"]) expect(detail).not.toHaveProperty(field);
+  for (const field of ["ownerCustomerId", "purgeBlocked", "searchText", "searchPieces"]) expect(detail).not.toHaveProperty(field);
 });
 
 test("staff detail pages are bounded, scoped and preserve full CLI content without per-Ticket queries", async () => {
@@ -217,7 +218,7 @@ test("staff detail pages are bounded, scoped and preserve full CLI content witho
   expect(rows).toHaveLength(153);
   expect(new Set(rows.map(row => row._id)).size).toBe(153);
   expect(rows.find(row => row._id === seed.tickets[0])?.description).toBe("x".repeat(10_000));
-  for (const row of rows) for (const field of ["ownerCustomerId", "purgeBlocked", "searchText"]) expect(row).not.toHaveProperty(field);
+  for (const row of rows) for (const field of ["ownerCustomerId", "purgeBlocked", "searchText", "searchPieces"]) expect(row).not.toHaveProperty(field);
 }, 30_000);
 
 test("URL Ticket read endpoints normalize untrusted string ids safely without crashing or leaking access", async () => {
@@ -431,14 +432,14 @@ test("editing or undoing keeps search on the full new text; a status change leav
   const id = seed.tickets[0];
   const row = () => t.run(async ctx => (await ctx.db.get(id))!);
   const original = await row();
-  const text = (ticket: { title: string; description: string }) => `${ticket.title} ${ticket.description}`;
+  const text = (ticket: { title: string; description: string }) => ticketSearchFields(ticket).searchText;
   await t.mutation(api.tickets.editTicket, { token: staff, id, title: "Scanner", description: "Lane four", expectedVersion: original.version });
-  expect((await row()).searchText).toBe("Scanner Lane four");
+  expect((await row()).searchText).toBe("scanner lane four");
   await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "waiting", expectedVersion: (await row()).version });
-  expect((await row()).searchText).toBe("Scanner Lane four");
+  expect((await row()).searchText).toBe("scanner lane four");
   const events = await t.run(ctx => ctx.db.query("ticketEvents").withIndex("by_ticket", q => q.eq("ticketId", id)).order("desc").collect());
   expect(events.map(event => [event.action, event.after?.description])).toEqual([["status_changed", undefined], ["edited", "Lane four"], ["created", undefined]]);
   await t.mutation(api.tickets.undoTicketEdit, { token: staff, eventId: events[1]._id, expectedVersion: (await row()).version });
   expect((await row()).searchText).toBe(text(original));
-  expect(text(await row())).toBe(text(original));
+  expect((await row()).searchPieces).toBe(ticketSearchFields(original).searchPieces);
 });

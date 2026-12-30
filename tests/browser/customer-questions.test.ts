@@ -504,8 +504,18 @@ test("customer questions: unsent answers survive reload, Back returns, a withdra
 
     await page.goto(`${baseURL}/customer?project=${project.key}&ticket=${ticket}&ask=${askId}`);
     await prompt(page, questions[0].prompt);
+    // What was written for them stays in view, and is there after a reload.
+    await button(view(page), words.addNote).tap();
+    await view(page).locator("[data-answer-note]").fill("The second one is always blank");
+    await view(page).getByText(words.saved).waitFor();
     await convex.mutation(api.asks.withdraw, { token: staff, id: askId });
     await view(page).getByText(words.withdrawnLine).waitFor();
+    const written = view(page).getByText("The second one is always blank", { exact: true });
+    await written.waitFor();
+    await assertFits(page, "withdrawn with words");
+    await expectAccessible(page, "withdrawn questions with words that were not sent");
+    await page.reload();
+    await written.waitFor();
     await shot(page, "en-390-withdrawn");
     await button(view(page), words.done).tap();
     await view(page).waitFor({ state: "detached" });

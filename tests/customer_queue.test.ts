@@ -50,6 +50,10 @@ test("a row in Your turn asks for its most pressing question, a reply, or whethe
   const first = ask("dated", 9, 100), yesNo = { ...ask("Is it printing?", 1), kind: "yesno" as const };
   assert.deepEqual(turnOf(row("set", "waiting", 1, { openAsks: [yesNo, first] })), { kind: "questions", ask: first, others: 1 });
   assert.deepEqual(turnOf(row("yesno", "waiting", 1, { openAsks: [yesNo] })), { kind: "yesno", ask: yesNo, others: 0 });
+  // One that a colleague has to answer is left out: of what is asked, of the count, and of the turn itself.
+  const theirs = { ...ask("their price", 1, 50), theirs: "nok" };
+  assert.deepEqual(turnOf(row("mixed", "waiting", 1, { openAsks: [theirs, yesNo] })), { kind: "yesno", ask: yesNo, others: 0 });
+  assert.deepEqual(ids(homeSections([row("colleague", "waiting", 1, { openAsks: [theirs] })]).working), ["colleague"]);
   assert.deepEqual(turnOf(row("reply", "waiting", 1)), { kind: "reply", ask: undefined, others: 0 });
   assert.deepEqual(turnOf(row("fixed", "done", 1, { customerCheck: "asked" })), { kind: "fixed", ask: undefined, others: 0 });
 });

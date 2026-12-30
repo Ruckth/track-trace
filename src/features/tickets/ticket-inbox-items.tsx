@@ -18,6 +18,7 @@ import { useInboxCopy } from "./inbox-copy";
 import { inboxTickets, type InboxTicket } from "./inbox-tickets";
 import type { InboxProps } from "./ticket-inbox";
 import { useStaffInbox } from "./adapters/inbox";
+import { PushSettings } from "./push-settings";
 
 type Item = ReturnType<typeof useStaffInbox>["items"]["results"][number];
 
@@ -39,10 +40,12 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
   const nudge = (item: Item) => item.kind === "line_waiting" ? item.line === "ended" ? nudgeCopy.lineEnded : nudgeCopy.lineWaiting
     : item.kind === "line_question" ? item.line === "unanswered" ? nudgeCopy.unanswered : nudgeCopy.lineQuestion
     : item.kind === "cannot_work" ? nudgeCopy.cannotWork
+    : item.kind === "untaken" || item.kind === "untaken_owner" ? nudgeCopy.untaken
     : item.kind === "reports_ready" ? nudgeCopy.sendReports
+    : item.kind === "price_ok" ? nudgeCopy.priceOk : item.kind === "price_change" ? nudgeCopy.priceChange
     : item.kind === "news_late" ? nudgeCopy.newsLate(bangkokClockTime(item.nextAt!)) : item.kind === "quiet" ? nudgeCopy.quiet : item.kind === "asked_when" ? nudgeCopy.askedWhen
     : item.kind === "due_today" ? nudgeCopy.dueToday : nudgeCopy.dueTomorrow(dayName(item.day!, language));
-  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
+  const reason = (item: Item) => item.category === "nudge" ? nudge(item) : item.category === "mention" ? nudgeCopy.mention : t(item.category === "intake" ? "inboxNew" : item.category === "assignment" ? "inboxAssigned"
     : item.event === "answers" ? "inboxAnswered" : item.event === "fixed" ? "inboxConfirmedFixed"
     : item.event === "not_fixed" ? "inboxNotFixed" : "inboxNewReply");
 
@@ -52,7 +55,7 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
     else if (newest.noticeId || newest.line) openNotice(newest.noticeId);
     else if (newest.reportMonth !== undefined) openReports();
     // A quiet Ticket is opened to write in it.
-    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined);
+    else openTicket(newest.ticketId!, reasons.some(item => item.kind === "quiet") ? "reply" : undefined, reasons.find(item => item.noteId)?.noteId);
     // Reading the items is not worth waiting for: one that fails simply stays unread.
     Promise.all(reasons.map(item => markRead({ id: item.id }))).then(opened => {
       if (!opened.includes(true)) toast.info(t("inboxUnavailable"));
@@ -87,14 +90,15 @@ export function InboxItems({ projectId, projectKey, openTicket, openNotice, open
         }}>{loadingMore ? t("syncing") : t("inboxMore")}</Button>
       </div>}
     </section>
-    <Disclosure className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
-      {(["intake", "assignment", "reply", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
+    <Disclosure lazy className="border-t" icon={<Settings2 aria-hidden />} title={t("inboxSettings")}>
+      {(["intake", "assignment", "reply", "mention", "nudge"] as const).map(category => <Choice key={category} disabled={!settings || saving} checked={settings?.[category] ?? false}
         onChange={async event => {
           setSaving(true);
           try { await setPreference({ projectId, category, enabled: event.target.checked }); }
           catch (error) { toast.error(localizeError(error, t)); }
           setSaving(false);
-        }}>{category === "nudge" ? nudgeCopy.setting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+        }}>{category === "nudge" ? nudgeCopy.setting : category === "mention" ? nudgeCopy.mentionSetting : category === "reply" ? copy.replySetting : t(category === "intake" ? "inboxIntake" : "inboxAssignments")}</Choice>)}
+      <PushSettings />
     </Disclosure>
   </div>;
 }

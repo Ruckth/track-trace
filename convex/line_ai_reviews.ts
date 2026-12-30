@@ -8,7 +8,7 @@ import { chatName } from "../shared/line-chat-name";
 import { lineProject } from "./domain/line";
 import { chatLink, linkToChat } from "./domain/line_news";
 import {
-  currentChatOwner, currentReplyDestination, currentSuggestion, linkedTicket, replyAttempts,
+  chatTicketFor, currentReplyDestination, currentSuggestion, linkedTicket, replyAttempts,
   replyFreshnessMs, replyHistoryMs, reviewReplyDefaults, validatedLineReply,
 } from "./domain/line_ai_review";
 import { lineAiReleaseEnabled } from "./domain/line_ai_settings";
@@ -133,10 +133,9 @@ export const approve = staffMutation({
     if (decision.type === "create") {
       if (!chat.allowCreate) throw new Error("LINE_AI_CREATE_DISABLED");
       const text = validateTicketText(decision.title, decision.description);
-      const ownerCustomerId = await currentChatOwner(ctx, chat);
       ticket = await createTicketRecord(ctx, {
         project, ...text, media: [],
-        ownership: { origin: "staff", ...(ownerCustomerId && { ownerCustomerId }) },
+        ownership: { origin: "staff", ...await chatTicketFor(ctx, chat) },
         author, now,
       });
       await linkToChat(ctx, ticket, chat);

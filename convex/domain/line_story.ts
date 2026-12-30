@@ -2,6 +2,7 @@
  * What happened, written from saved facts only: the week of a chat and the story of
  * one issue. No staff note or message is read, and nothing is made up.
  */
+import { declinedClose } from "../../shared/request";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import type { LinePeriod } from "../../shared/line-choice";
@@ -58,6 +59,8 @@ export async function periodOfChat(ctx: MutationCtx, chat: Doc<"lineChats">, loc
   const { start, end } = bounds(period);
   const fixed: { ticket: Doc<"tickets">; at: number; line?: string }[] = [], working: Doc<"tickets">[] = [], waiting: Doc<"tickets">[] = [];
   for (const { ticket } of await chatTickets(ctx, chat)) {
+    // Closed after the customer's no: neither fixed nor open.
+    if (declinedClose(ticket)) continue;
     if (ticket.status === "done") {
       // One that has not changed since the period began was not closed in it.
       const close = ticket.updatedAt >= start ? await lastClose(ctx, ticket._id) : undefined;
@@ -94,7 +97,9 @@ export async function storyOf(ctx: QueryCtx | MutationCtx, ticket: Doc<"tickets"
     } else if (before.status !== after.status) {
       if (after.status === "done") {
         const lines = closings.find(row => row.eventId === event._id);
-        say(at, texts.done, ...(["problem", "changed", "todo"] as const).flatMap(key => lines?.[key] ? [`${texts[key]}: ${lines[key]}`] : []));
+        // A Request closed after a no says the reason, and claims no fix.
+        if (declinedClose(ticket)) say(at, texts.notGoing, ...(lines?.changed ? [lines.changed] : []));
+        else say(at, texts.done, ...(["problem", "changed", "todo"] as const).flatMap(key => lines?.[key] ? [`${texts[key]}: ${lines[key]}`] : []));
       } else if (before.status === "done") say(at, texts.openedAgain);
       else if (!started && lineStatus(after.status) === "working") { say(at, texts.started); started = true; }
     }

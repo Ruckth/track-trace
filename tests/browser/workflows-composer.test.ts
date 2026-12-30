@@ -1134,6 +1134,8 @@ for (const role of ["staff", "customer"] as const) test(`${role}: Project switch
     // A customer edits in the details, which lie over the chat.
     if (role === "customer") await page.getByRole("button", { name: copy("en", "detailBack", {}, role), exact: true }).press("Enter");
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor({ state: "hidden" });
+    // The Queue shows the longest waiting first, so a new Ticket is found by searching for it.
+    if (role === "staff") await page.getByPlaceholder("Search", { exact: true }).fill(name);
     await page.locator(`button[data-ticket-id="${created._id}"]`).click();
     await page.getByRole("heading", { name: `${name} externally`, exact: true }).waitFor();
     assert.equal(await page.locator(role === "staff" ? "#edit-ticket-title" : "#customer-edit-title").count(), 0);

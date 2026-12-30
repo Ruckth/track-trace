@@ -4,10 +4,12 @@
  * this list, so they cannot drift apart.
  */
 import type { AgentTickets, Closing, CreateInput, FindInput, UpdateInput } from "./ticket-agent";
+import { TOLD_VIA } from "./customers";
+import { cleanPrice, PRICE_LIMITS, TICKET_KINDS, type Price } from "./request";
 import { CLOSING_RULE, cleanClosing } from "./ticket-closing";
 import { inputError } from "./ticket-errors";
 import { MAX_URGENCY_SCORE, MIN_URGENCY_SCORE } from "./ticket-state";
-import { changedText, commandText, foundText, overviewText, table, ticketsText } from "./ticket-text";
+import { changedText, commandText, foundText, overviewText, table, ticketsText, todayText } from "./ticket-text";
 
 type Field = {
   type: "string" | "strings" | "integer" | "boolean";
@@ -34,9 +36,9 @@ const FEW = 2;
 const LOOKUP_CHARS = 2_000;
 
 const STATUSES = ["new", "acknowledged", "in_progress", "waiting_for_customer", "resolved"] as const;
-const TICKET: Field = { type: "string", required: true, positional: true, description: "Ticket reference, for example POS-0007." };
-const TICKETS: Field = { type: "strings", required: true, positional: true, description: "Ticket references, for example POS-0007 APP-0012." };
-const REQUEST_ID: Field = { type: "string", description: "Only when retrying a failed call: the id from its error." };
+const TICKET: Field = { type: "string", required: true, positional: true, description: "Reference, like POS-0007." };
+const TICKETS: Field = { type: "strings", required: true, positional: true, description: "References, like POS-0007 APP-0012." };
+const REQUEST_ID: Field = { type: "string", description: "To retry a failed call: the id from its error." };
 
 /** Checked before sending: JSON turns a number that did not parse into null, which would clear the score. */
 function urgencyScore(value: string) {
@@ -46,11 +48,18 @@ function urgencyScore(value: string) {
   throw inputError("INVALID_URGENCY", `urgency is a whole number from ${MIN_URGENCY_SCORE} to ${MAX_URGENCY_SCORE}, or none.`);
 }
 
+/** `12000 5 A list of sales by day`: baht, working days, and what the customer gets. */
+function priceLine(value: string): Price {
+  const [, baht, days, gets] = /^\s*(\d+)\s+(\d+)\s+(\S.*)$/.exec(value) ?? [];
+  try { if (gets) return cleanPrice({ baht: Number(baht), days: Number(days), gets }); } catch { /* Said below. */ }
+  throw inputError("INVALID_PRICE", `Write "<baht> <working days> <what they get>": whole baht (0 is free), ${PRICE_LIMITS.days} days at most, one line.`);
+}
+
 /** The three lines the customer reads about a fix. \`get\` says which language their LINE group reads. */
 const CLOSING_FIELDS = {
   problem: { type: "string", description: "With status resolved, one Ticket: what was wrong, in one short line the customer reads." },
-  changed: { type: "string", description: "With problem: what was changed, in one short line." },
-  todo: { type: "string", description: "Optional: what the customer has to do now." },
+  changed: { type: "string", description: "With problem: what was changed." },
+  todo: { type: "string", description: "What the customer must do now." },
 } as const;
 
 function closingLines({ problem, changed, todo }: Input, status: Input[string]): Closing | undefined {
@@ -70,14 +79,23 @@ export const OPERATIONS: readonly Operation[] = [
     run: async tickets => overviewText(await tickets.overview(), tickets.deployment),
   }),
   operation({
-    name: "find", writes: false, summary: "Filter or search Tickets across Projects, newest first. Filters combine; repeatable ones match any value. A search with one or two matches also prints them in full.",
+    name: "today", writes: false, summary: "What needs you today, in groups, as in the app.",
     fields: {
-      text: { type: "string", positional: true, description: "Words to search for; best matches first." },
+      project: { type: "string", description: "Project key." },
+      team: { type: "boolean", description: "Everybody's, and open per person." },
+    },
+    run: async (tickets, input) => todayText(await tickets.today({ project: input.project as string | undefined, team: input.team === true })),
+  }),
+  operation({
+    name: "find", writes: false, summary: "Filter or search Tickets, newest first. Filters combine; repeatable ones match any value. A search with one or two matches prints them in full.",
+    fields: {
+      text: { type: "string", positional: true, description: "Search words." },
       status: { type: "strings", values: ["open", ...STATUSES], description: "open means every status except resolved." },
-      project: { type: "strings", description: "Project key, for example POS." },
+      project: { type: "strings", description: "Like POS." },
       assignee: { type: "string", description: "me, none, or a staff name." },
-      archived: { type: "boolean", description: "Archived Tickets instead of active ones." },
-      limit: { type: "integer", description: "Rows to return, 1-50; 20 by default." },
+      customer: { type: "string", description: "Whole name or id of a customer, or of one of its people." },
+      archived: { type: "boolean", description: "Archived ones instead." },
+      limit: { type: "integer", description: "Rows, 1-50; 20 by default." },
       after: { type: "string", description: "The value a previous page printed as `more`." },
     },
     run: async (tickets, input) => {
@@ -92,8 +110,8 @@ export const OPERATIONS: readonly Operation[] = [
     name: "get", writes: false, summary: "Full text, files, notes, pages and latest messages of up to 10 Tickets in one call.",
     fields: {
       tickets: TICKETS,
-      messages: { type: "integer", description: "Latest messages per Ticket, 0-30; 5 by default." },
-      history: { type: "integer", description: "Latest audit events per Ticket, 0-30; none by default." },
+      messages: { type: "integer", description: "Per Ticket, 0-30; default 5." },
+      history: { type: "integer", description: "Audit events, 0-30; default none." },
     },
     run: async (tickets, { tickets: refs, messages, history }) => ticketsText(await tickets.get(refs as string[], { messages, history } as { messages?: number; history?: number })),
   }),
@@ -103,8 +121,10 @@ export const OPERATIONS: readonly Operation[] = [
       title: { type: "string", required: true, description: "1-100 characters." },
       description: { type: "string", description: "Up to 10000 characters." },
       project: { type: "string", description: "Project key; needed when several Projects exist." },
+      customer: { type: "string", description: "Who it is for, named as in find. They can read it." },
+      via: { type: "string", values: TOLD_VIA, description: "How the customer told us." },
       image: { type: "strings", local: true, description: "Local path or HTTPS URL; up to 10." },
-      "dry-run": { type: "boolean", description: "Validate and show the Ticket without creating it." },
+      "dry-run": { type: "boolean", description: "Validate only." },
       "request-id": REQUEST_ID,
     },
     run: async (tickets, { "dry-run": dryRun, "request-id": requestId, ...input }) => dryRun
@@ -116,34 +136,74 @@ export const OPERATIONS: readonly Operation[] = [
     fields: {
       tickets: TICKETS,
       status: { type: "string", values: STATUSES, description: "New status." },
+      kind: { type: "string", values: TICKET_KINDS, description: "request: something new." },
+      price: { type: "string", description: "Request: '<baht> <days> <what they get>'. People approve it." },
       assignee: { type: "string", description: "me, none, or a staff name." },
+      customer: { type: "string", description: "Who it is for, named as in find, or none. They can read it; the customer before cannot." },
       urgency: { type: "string", description: "Score 1-100, or none to clear." },
-      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none to remove it. The customer sees it." },
+      ready: { type: "string", description: "Day it will be ready, like 2027-01-14, or none. The customer sees it." },
       why: { type: "string", description: "With ready, when a day moves: why. The customer reads it." },
       tag: { type: "strings", description: "Tag to add." },
       untag: { type: "strings", description: "Tag to remove." },
       archive: { type: "boolean", description: "Archive; restorable for 30 days." },
       restore: { type: "boolean", description: "Restore from the archive." },
-      title: { type: "string", description: "Replace the title; needs expected-version." },
-      description: { type: "string", description: "Replace the description; needs expected-version." },
-      "expected-version": { type: "integer", description: "Refuse if the Ticket is no longer at this version." },
+      title: { type: "string", description: "New title; needs expected-version." },
+      description: { type: "string", description: "New description; needs expected-version." },
+      "expected-version": { type: "integer", description: "Refuse if it is no longer at this version." },
       ...CLOSING_FIELDS,
+      "fixed-in": { type: "string", description: "With status resolved: the version that fixed it." },
     },
-    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, "expected-version": expectedVersion, problem, changed, todo, ...input }) => {
+    run: async (tickets, { tickets: refs, archive, restore, urgency, ready, customer, "expected-version": expectedVersion, problem, changed, todo, price, "fixed-in": fixedIn, ...input }) => {
+      if (fixedIn !== undefined && input.status !== "resolved") throw inputError("INVALID_INPUT", "--fixed-in goes with --status resolved.");
       if (archive && restore) throw inputError("INVALID_INPUT", "Use archive or restore, not both.");
       const closing = closingLines({ problem, changed, todo }, input.status);
       if (closing && (refs as string[]).length > 1) throw inputError("INVALID_INPUT", "Problem, changed and todo belong to one Ticket. Resolve Tickets that need them one at a time.");
+      const asked = price === undefined ? undefined : priceLine(price as string);
       const score = urgency === undefined ? undefined : urgencyScore(urgency as string);
-      return changedText(await tickets.update(refs as string[], { ...input, closing, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+      return changedText(await tickets.update(refs as string[], { ...input, price: asked, customer: customer === "none" ? null : customer, closing, fixedIn, urgency: score, ready: ready === "none" ? null : ready, expectedVersion, archived: archive ? true : restore ? false : undefined } as UpdateInput));
+    },
+  }),
+  operation({
+    name: "version", writes: true, summary: "Add a version.",
+    fields: {
+      project: { type: "string", required: true, positional: true, description: "Project key." },
+      name: { type: "string", required: true, positional: true, description: "Like 26.12.03." },
+      day: { type: "string", description: "Like 2026-12-30; today by default." },
+      note: { type: "string", description: "One short line." },
+      change: { type: "boolean", description: "Change one." },
+    },
+    run: async (tickets, { project, name, day, note, change }) => {
+      const saved = await tickets.version(project as string, name as string, { day: day as string | undefined, note: note as string | undefined, change: change as boolean | undefined });
+      return `${saved.created ? "added" : "changed"} version ${saved.name} of ${saved.project}, ${saved.day}${saved.note ? `: ${saved.note}` : ""}`;
+    },
+  }),
+  operation({
+    name: "note", writes: true, summary: "Team note: staff only, never sent. @Name alerts them.",
+    fields: {
+      ticket: TICKET,
+      body: { type: "string", required: true, positional: true, description: "Note text." },
+      "request-id": REQUEST_ID,
+    },
+    run: async (tickets, { ticket, body, "request-id": requestId }) => {
+      const { ref, created } = await tickets.note(ticket as string, body as string, requestId as string | undefined);
+      return created ? `team note saved on ${ref}` : `already saved on ${ref}; nothing was changed`;
+    },
+  }),
+  operation({
+    name: "same", writes: true, summary: "Put Tickets with one problem together. Staff only.",
+    fields: { tickets: TICKETS },
+    run: async (tickets, { tickets: refs }) => {
+      const { title, tickets: count, customers, added } = await tickets.same(refs as string[]);
+      return `${added ? "together" : "already together"}: ${count} Tickets, ${customers ? `${customers} customers, ` : ""}"${title}"`;
     },
   }),
   operation({
     name: "reply", writes: true, summary: "Send a message to the customer on a Ticket. Only when the user asked for it.",
     fields: {
       ticket: TICKET,
-      body: { type: "string", required: true, positional: true, description: "Message text the customer reads." },
+      body: { type: "string", required: true, positional: true, description: "Text the customer reads." },
       ask: { type: "boolean", description: "Wait for their answer: sets waiting_for_customer." },
-      status: { type: "string", values: STATUSES, description: "Also set this status, for example resolved." },
+      status: { type: "string", values: STATUSES, description: "Also set this status." },
       link: { type: "string", description: "HTTPS link to include." },
       ...CLOSING_FIELDS,
       "request-id": REQUEST_ID,

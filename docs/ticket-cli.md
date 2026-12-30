@@ -7,6 +7,7 @@ scheme and no second Ticket workflow.
 
 ```bash
 ./ticket                                          # totals per Project, your open Tickets
+./ticket today                                    # what needs you today, as in the app
 ./ticket find [words] --status open --project POS # filter or search
 ./ticket get POS-0007 APP-0012                    # full text, files, notes, latest messages
 ./ticket update POS-0007 POS-0009 --status in_progress --assignee me --tag printer
@@ -96,7 +97,7 @@ Removing either setting closes both addresses. Rules and storage are in
 ## How it stays fast
 
 - One command is one round trip. `convex/agent.ts` has four functions: `overview`,
-  `find`, `read` and `change`. Filtering and totals happen in the database.
+  `find`, `read` and `change` (and `note`). Filtering and totals happen in the database.
 - A saved access token is reused until shortly before it expires, so a burst of
   commands rotates the session once. Image, page, step and JSON commands send
   several calls with one token, so they start with one that lasts 45 seconds more.
@@ -120,11 +121,15 @@ Removing either setting closes both addresses. Rules and storage are in
 | Command | What it does |
 | --- | --- |
 | `./ticket` | Who is signed in, Project totals, open Tickets assigned to you. |
-| `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
+| `today` | [What needs you today](#today-and-the-lists), one Project per call: `--project`, `--team`. |
+| `find [words]` | `--status` (`open` = not resolved), `--project`, `--assignee me\|none\|<name>`, `--customer`, `--archived`, `--limit` (20, at most 50), `--after`. `--status`, `--project` can repeat or take commas. |
 | `get <TICKET...>` | Up to 10 Tickets. `--messages` (5) and `--history` (0), at most 30 each. Also says how often it came back (`again`), what it was resolved with the time before (`lastTime`), and what was [agreed in LINE](line-bots.md#what-was-agreed) (`agreement`; a `wish` point is no promise). |
-| `create` | `--title`, `--description`, `--project`, `--image`, `--dry-run`, `--request-id`. |
-| `update <TICKET...>` | `--status`, `--assignee`, `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`. |
+| `create` | `--title`, `--description`, `--project`, [`--customer`, `--via phone\|visit\|chat`](#whom-a-ticket-is-for), `--image`, `--dry-run`, `--request-id`. |
+| `update <TICKET...>` | `--status`, `--assignee`, [`--customer <name>\|none`](#whom-a-ticket-is-for), `--urgency 1-100\|none`, `--ready 2027-01-14\|none` (the day it will be ready; the customer sees it), `--why` (with `--ready` when a day moves; the customer reads it), `--tag`, `--untag` (one name each; repeat for more), `--archive`, `--restore`, `--title`, `--description`, `--expected-version`, [`--kind problem\|request`, `--price`](#problem-or-request), and with `--status resolved` the [lines about the fix](#lines-about-the-fix): `--problem`, `--changed`, `--todo`, and `--fixed-in <version>` for the [version that fixed it](news-and-versions.md#versions). |
+| `version <PROJECT> <name>` | `--day 2026-12-30`, `--note`: adds a version of the Project. A name that exists is refused and the next is named; `--change` changes that one’s day and line. |
 | `reply <TICKET> <text>` | Message to the customer. `--ask` waits for their answer, `--status` applies in the same transaction, `--link`, `--request-id`, `--problem`, `--changed`, `--todo`. A retry with the same id changes nothing that was already done, the status included. |
+| `note <TICKET> <text>` | A [team note](#team-notes): only staff read it. `--request-id`. |
+| `same <TICKET...>` | Puts Tickets of one Project under one [shared problem](shared-problems.md), for the team only. |
 | `attach`, `page publish`, `page get`, `page share`, `page list`, `page revoke` | Images and [hosted pages](#hosted-pages). |
 | `page new`, `page names`, `page grab`, `page check` | [Template pages](page-templates.md): one content file becomes a page, with pictures taken from the app on this computer. |
 | `steps`, `ask`, `answers` | [Steps](#steps-of-a-big-ticket) and [customer questions](#customer-questions). They print compact JSON. |
@@ -137,6 +142,91 @@ reads standard input. `list`, `status`, `archive` and `restore` still work and m
 to `find` and `update`. A server that does not have these functions yet answers
 `DEPLOYMENT_OUTDATED`. Until it is deployed, `create` works as usual and `list`,
 `get`, `update` and `status` work with `--format json`.
+
+## Today and the lists
+
+`./ticket today` prints the groups of the app's **Today** view. A Ticket is in the
+first group it fits: customer wrote, due today or late, nobody has it, quiet for 3
+workdays, waiting for their check over 3 workdays. A Ticket with a planned day that
+is still to come is not quiet; one that waits for the customer is, so that somebody
+asks again. For an Owner, a Request whose price waits for their OK is only in **Price
+waits for your OK** ([requests](requests.md)), also when the customer wrote last. A reply from a colleague marked as Team in the LINE group counts as the
+team answering. What the team writes there without replying to the bot is not saved,
+so the app cannot know about it. Without `--team` it is yours, and for the intake
+team also what nobody has. While a Project has no intake team, everybody sees that. With `--team` it is everybody's, with how many each
+person has open and since when. With several Projects, name one with `--project`.
+A number with `+` means that there are more than were read.
+
+The app's lists are sorted and filtered by the server over all Tickets of the Project:
+most urgent first, then longest waiting.
+
+**Rows from before.** Run `ticket_queue:backfill '{}'` once with the deployment's
+operator (locally: `pnpm convex:local run ticket_queue:backfill '{}'`), **straight
+after the server is updated and before the app goes out**, with the other two:
+[`businesses:backfill`](identity.md#rows-from-before) and
+[`ticket_search:backfill`](ticket-explorer.md). Until it has run, an older Ticket is
+missing from the Queue, the urgency order and Today, and Team counts nobody's. It
+goes on by itself in small steps and can be run again.
+
+## Whom a Ticket is for
+
+```bash
+./ticket create --project POS --title "Printer jams" --customer "Baan Suan Clinic" --via phone
+./ticket find --customer "Baan Suan Clinic" --status open
+./ticket update POS-0007 POS-0009 --customer "Rim Nam Dental"     # or none
+```
+
+The customer decides who may read the Ticket ([the rule](identity.md)), so a name is
+never guessed. It is the whole name of a customer of that Project or of one of its
+people, in capitals or not, or an id. Anything else changes nothing and answers
+`CUSTOMER_NOT_FOUND` with the near names and their ids, or `CUSTOMER_UNCLEAR` with all of
+them when more than one customer or person has that name, such as a customer called like
+somebody of another one. New customers are added in the app.
+
+- With a customer's name, the Ticket is for all its people. When only one person
+  signs in for it in that Project, it is for that person, like in the app. With a
+  person's name it is for that person, and the colleagues read it too, unless it is
+  restricted.
+- `update` with another customer closes the Ticket for the one before at once. Naming
+  the customer it already has changes nothing. A reply in the same call goes to the new
+  one. `none` works until something was said to the customer (`TICKET_NEEDS_CUSTOMER`).
+- `find` with a person's name lists everything of their customer. The first line says
+  whose Tickets these are.
+- Rows have a `customer` column, without the commas of the name, and SDK rows a
+  `customer` field. `get` adds the own person and how the customer told us (`--via`).
+  In `--format json` a Ticket has `customer` and `customerPerson`, null when there is none.
+- `create --dry-run` looks the name up and writes nothing.
+- A Ticket key names only the customers of its Project.
+
+## Problem or Request
+
+```bash
+./ticket update POS-0007 --kind request
+./ticket update POS-0007 --price "12000 5 A list of sales by day"   # baht, working days, what they get
+./ticket get POS-0007                                               # the four marks and what is missing
+```
+
+`--price` takes one Ticket that is a Request; `0` baht is free. It never gives the
+Owner's OK or the customer's yes, also not with an Owner's sign-in: people do that
+in the app. Starting a Request without both answers `PRICE_NOT_AGREED`. A changed
+price needs both again. See [Requests](requests.md).
+
+## Team notes
+
+```bash
+./ticket note POS-0007 "The spare key is at the front desk. @Fah can you go?"
+```
+
+A note stands in the Ticket's chat for staff only. No customer, LINE chat, shared
+page, monthly report or AI prompt reads it, and search does not look in it.
+`@Name` with a staff member's full name alerts that person once. `get` prints the
+latest 20 under `Team notes (team note, never quote to the customer)`. A Ticket
+key that may only read cannot write one. MCP has the same tool, `ticket_note`.
+
+The words live in the `ticketNotes` table, and only `convex/domain/ticket_notes.ts`
+reads them; `tests/ticket_notes_boundary.test.ts` fails when a module a customer can
+reach imports it. A deleted note can be brought back for 10 minutes, then its
+words are erased.
 
 ## Lines about the fix
 
@@ -324,7 +414,7 @@ URL:
 ./ticket create --title "Printer jams" --description "Receipt printer jams on long receipts" --format json
 ./ticket create --project POS --title "Printer jams" --format json
 ./ticket create --title "Calendar overlap" --image ./first.png --image https://example.com/second.jpg --format json
-./ticket create --json '{"title":"Printer jams","description":"Long receipts","requestId":"req-42","project":"POS"}' --format json
+./ticket create --json '{"title":"Printer jams","description":"Long receipts","requestId":"req-42","project":"POS","customer":"Baan Suan Clinic","via":"phone"}' --format json
 ./ticket create --title "Printer jams" --dry-run --format json
 ```
 
@@ -338,8 +428,8 @@ key fails with `PROJECT_NOT_FOUND`.
 
 `--request-id` is the idempotency key. If omitted, one is generated and returned:
 
-- same request id, same normalized original title and description: the original
-  Ticket is returned with `"created":false`, even after the Ticket is edited;
+- same request id, same normalized original title, description, customer as it was
+  typed and `--via`: the original Ticket is returned with `"created":false`, even after the Ticket is edited;
 - same request id, different content or a different Project: `REQUEST_ID_CONFLICT`,
   exit 5, and no write.
 
@@ -368,7 +458,8 @@ already recorded by the intent instead of uploading or attaching them twice.
 Files go straight to the app Worker of the deployment ([media-files.md](media-files.md)), with
 a grant that Convex signed for each file. The CLI needs no storage key.
 `create --dry-run` reads or downloads each image and prints its prepared name,
-size, and type, but does not upload it or contact the deployment.
+size, and type, but does not upload it. It contacts the deployment only to look up a
+`--customer`.
 Attachment receipts use their own operation scope and compare the target Ticket
 and ordered media keys. A replay returns the committed attachment's version and
 audit reference, even if the Ticket has since changed; the CLI reads the current
@@ -879,9 +970,8 @@ verifies search scope/order, prefix matching, complete page ordering, deduplicat
 and independent workflow totals, and prints actual summary page JSON byte sizes
 from POS. Existing disposable fixtures remain in place; the smoke prints actual
 active counts rather than assuming an empty backend.
-It also checks reference-shaped printer text and two Thai examples against the
-real tokenizer. Thai token boundaries do not always match words: `ชำระเงิน` does
-not match inside the fixture's `เมื่อกดปุ่มชำระเงิน`, while the longer phrase does.
+It also checks reference-shaped printer text and Thai words in the middle of two
+sentences against the real tokenizer.
 The backend smoke also creates a fresh Project without customer membership for
 its access-denial check; APP membership may already exist after the large seed.
 All three smokes can be repeated in any order on the same local data.
@@ -890,15 +980,21 @@ Unexpected errors include their original message in server logs only when
 and all error responses retain sanitized codes without the original message.
 
 Browser lists use `tickets:pageTickets`; staff lane counts use `tickets:laneTotals`.
-Customer filters/counts explicitly describe loaded summaries. Detail is selected
+The staff lists use `tickets:pageStaffTickets`, which sorts and filters on the server
+([Today and the lists](#today-and-the-lists)). Detail is selected
 by Ticket ID independently of loaded pages. `tickets:searchTickets` returns at most
 50 relevance-ordered matches plus `hasMore`. Exact formatted references use the
-Ticket-number index. Text search ignores case and punctuation; the final token
-matches prefixes and earlier tokens match whole words. It is not arbitrary
-substring or typo matching. When more matches exist, the UI asks users to refine
-the search and does not display an exact match total. Workflow totals stay separate.
+Ticket-number index. Text search ignores case and punctuation and wants every
+word: English words and numbers whole, the last one typed also as a beginning,
+Thai words anywhere in a sentence. It is not typo matching. `./ticket find`
+ranks by how many of the words a Ticket holds, shows those with the most, and
+takes a reference too. What is searched and the backfill for older Tickets:
+[ticket-explorer.md](ticket-explorer.md#what-search-looks-at-and-how-it-matches).
+When more matches exist, the UI asks users to refine the search and does not
+display an exact match total. Workflow totals stay separate.
 Convex 1.45 ignores row/byte pagination caps for search end-cursor ranges, so search
-uses a bounded `take(51)` rather than reactive search pagination. Ordinary pages
+reads ranked candidates up to the 51st match or the database's 1,024 instead of
+paging reactively. Ordinary pages
 cap reads at 50 rows and 1 MiB (with Convex page splitting); those budgets exclude
 session/Project/membership reads and may include a boundary document.
 

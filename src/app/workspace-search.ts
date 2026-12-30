@@ -1,7 +1,7 @@
 export const MAX_WORKSPACE_QUERY_LENGTH = 200;
 export const DEFAULT_STAFF_LANE = "new";
 export const workspaceStatuses = ["new", "acknowledged", "in_progress", "waiting", "done"] as const;
-const listViews = ["queue", "board", "table"] as const;
+const listViews = ["today", "queue", "board", "table"] as const;
 const staffFilters = ["active", "all", ...workspaceStatuses, "archive"] as const;
 export type ListView = typeof listViews[number];
 export type WorkspaceView = ListView | "focus";
@@ -13,10 +13,15 @@ export type WorkspaceSearch = {
   section?: "media" | "reply" | "details";
   view?: WorkspaceView;
   filter?: typeof staffFilters[number];
-  assignment?: "mine" | "unassigned";
+  /** "mine", "unassigned" or a member of staff. */
+  assignment?: string;
+  /** Staff only: the customer whose Tickets a list shows. */
+  customer?: string;
   archived?: true;
   lane?: typeof workspaceStatuses[number];
   panel?: "health";
+  /** Staff only: the team note an alert points at. */
+  note?: string;
   /** Customer only: the open question set, answered over its issue. */
   ask?: string;
   /** The page shown over its Ticket. */
@@ -48,10 +53,12 @@ const staffSearch = {
   ...commonSearch,
   view: oneOf(...listViews, "focus"),
   filter: oneOf(...staffFilters),
-  assignment: oneOf("mine", "unassigned"),
+  assignment: id,
+  customer: id,
   archived: value => value === "true" || value === true ? true : undefined,
   lane: oneOf(...workspaceStatuses),
   panel: oneOf("health"),
+  note: id,
 } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
 // Old `?filter=` links still open the home list; the parameter is dropped.
 const customerSearch = { ...commonSearch, ask: id } satisfies { [Key in keyof WorkspaceSearch]: Reader<WorkspaceSearch[Key]> };
@@ -71,7 +78,9 @@ export function customerWorkspaceSearch(search: Record<string, unknown>): Worksp
 
 /** The list an address opens, with the defaults for the parts it leaves out. */
 export function workspaceList(role: "staff" | "customer", search: WorkspaceSearch, defaultView: ListView, focusOrigin: ListView = "queue") {
-  const view = search.view ?? defaultView;
+  // Staff who have not chosen a view start at Today. An address that narrows a list opens the list it means.
+  const narrowed = search.q || search.filter || search.archived || search.assignment || search.customer || search.lane;
+  const view = search.view ?? (role === "staff" && !narrowed ? "today" : defaultView);
   const listView = view === "focus" ? focusOrigin : view;
   const defaultFilter = role === "staff" && listView === "board" ? "all" as const : "active" as const;
   return { view, listView, defaultFilter, filter: search.filter ?? (search.archived ? "archive" as const : defaultFilter) };
@@ -87,15 +96,16 @@ export function projectWorkspaceSearch(search: WorkspaceSearch, project: string,
 }
 
 /**
- * Clear filters: the view's default status and every assignment, in one history entry.
+ * Clear filters: the view's default status, every assignment and every customer, in one history entry.
  * Search, view and lane stay; Archive is a page rather than a filter, so it stays too.
  * A status change closes the open Ticket, as choosing a status does.
  */
 export function resetWorkspaceFilters(search: WorkspaceSearch, defaultFilter: "active" | "all"): WorkspaceSearch {
   const current = search.filter ?? (search.archived ? "archive" : defaultFilter);
-  if (current === "archive" || (!search.filter && !search.assignment)) return search;
+  if (current === "archive") return search.customer ? { ...search, customer: undefined } : search;
+  if (!search.filter && !search.assignment && !search.customer) return search;
   const ticket = current === defaultFilter ? {} : { ticket: undefined, section: undefined, page: undefined, step: undefined };
-  return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined };
+  return { ...search, ...ticket, archived: undefined, filter: undefined, assignment: undefined, customer: undefined };
 }
 
 // Search parameters are scalars. Keep text such as "null", "007" and quoted
