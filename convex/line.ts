@@ -19,6 +19,7 @@ import { openLineSecret, sealLineSecret } from "./line_crypto";
 import { lineTalkEnabled } from "./domain/line_news";
 import { readOnce } from "./domain/read_once";
 import { botInfo, locale, notify } from "./line_schema";
+import { membershipOf } from "./domain/projects";
 
 const project = { projectId: v.id("projects") };
 const bot = { botId: v.id("lineBots") };
@@ -94,8 +95,7 @@ export const updateChat = staffMutation({
       throw new Error("LINE_CHAT_STATE_CHANGED");
     }
     const { businessId, ownerCustomerId } = customer ? await chosenCustomer(ctx, current.projectId, customer) : await ticketCustomer(ctx, { ownerCustomerId: personOnly });
-    if (ownerCustomerId && !await ctx.db.query("projectMembers").withIndex("by_project",
-      q => q.eq("projectId", current.projectId).eq("customerId", ownerCustomerId)).unique()) {
+    if (ownerCustomerId && !await membershipOf(ctx, current.projectId, ownerCustomerId)) {
       throw new Error("LINE_OWNER_NOT_PROJECT_MEMBER");
     }
     const approvedBy = ctx.actor.staffId && ctx.db.normalizeId("staff", ctx.actor.staffId);

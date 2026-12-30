@@ -5,7 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { actorFields, hasCustomer } from "../authz";
 import { requireCurrentVersion } from "../../shared/ticket-state";
-import { chosenCustomer, customerChoice, linkBusiness, linkMemberships, ticketCustomer } from "./businesses";
+import { chosenCustomer, customerChoice, linkBusiness, linkMemberships, ticketCustomer, linkOf } from "./businesses";
 import { takeBackTicket } from "./chat_pictures";
 import { audit } from "./identity";
 import { chatLink } from "./line_news";
@@ -15,6 +15,7 @@ import { priceReturns, reopenPrice, takeBackPrice, type StaffWrite } from "./ask
 import { hasAskAlert, recordCustomerAlert } from "./inbox";
 import { othersSaid, saidSince } from "./ticket_said";
 import { applyTicketChange } from "./tickets";
+import { membershipOf } from "./projects";
 
 type Ticket = Doc<"tickets">;
 type Who = Pick<Ticket, "businessId" | "ownerCustomerId">;
@@ -140,12 +141,12 @@ export const undoTicketCustomer = mutationOperation({
 /** A customer nobody and nothing is left of in a Project is no longer listed there. Its old reports stay as they are. */
 export async function dropIfEmpty(ctx: MutationCtx, projectId: Id<"projects">, businessId: Id<"businesses"> | undefined) {
   if (businessId === undefined) return;
-  const link = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
+  const link = await linkOf(ctx, projectId, businessId);
   if (!link || await ctx.db.query("tickets").withIndex("by_business_project", q => q.eq("businessId", businessId).eq("projectId", projectId)).first()
     || (await ctx.db.query("lineChats").withIndex("by_business", q => q.eq("businessId", businessId)).take(100)).some(chat => chat.projectId === projectId)
     || (await ctx.db.query("projectInvitations").withIndex("by_project", q => q.eq("projectId", projectId).eq("status", "pending")).order("desc").take(200)).some(invite => invite.businessId === businessId)) return;
   for await (const person of ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId))) {
-    if (await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique()) return;
+    if (await membershipOf(ctx, projectId, person._id)) return;
   }
   await ctx.db.delete(link._id);
 }

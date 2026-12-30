@@ -8,7 +8,7 @@ import { customerMutation, customerQuery } from "./functions";
 import { assertCustomerActor } from "./authz";
 import { copyNamed, newsPictureUrl } from "./domain/chat_pictures";
 import { inApp, NEWS_DAYS, newsIsFor, seenBy } from "./domain/news";
-import { findUsableProject } from "./domain/projects";
+import { findUsableProject, membershipOf } from "./domain/projects";
 import { bangkokDay } from "../shared/planned-day";
 
 /** How many pieces of news a person is given, and how many are looked through for them. */
@@ -19,7 +19,7 @@ export const mine = customerQuery({
   handler: async (ctx, { projectId }) => {
     const customerId = assertCustomerActor(ctx.actor), reader = { customerId, businessId: ctx.actor.businessId };
     if (!await findUsableProject(ctx, ctx.actor, projectId)) return [];
-    const member = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique();
+    const member = await membershipOf(ctx, projectId, customerId);
     const now = Date.now(), today = bangkokDay(now);
     // News for others and news taken back are passed over before the count, so they push nothing of this person's out.
     const published: Doc<"lineNotices">[] = [];

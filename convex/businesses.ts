@@ -7,10 +7,11 @@ import { internal } from "./_generated/api";
 import { businessNameKey, CUSTOMERS_LIMIT } from "../shared/customers";
 import { monthStart } from "../shared/customer-report";
 import { backfillStep } from "./domain/business_backfill";
-import { addBusiness, inProject, linkBusiness, peopleInProject, renameBusiness } from "./domain/businesses";
+import { addBusiness, inProject, linkBusiness, peopleInProject, renameBusiness, linkOf } from "./domain/businesses";
 import { bringAlong as bring, moveJob, movePerson as move, setTicketCustomer as setCustomer, staysBehind, undoTicketCustomer as undoCustomer } from "./domain/ticket_customer";
 import { internalJobMutation, ownerMutation, ownerQuery, staffMutation, staffQuery } from "./functions";
 import { activeDeploymentProject } from "./pilot_access";
+import { membershipOf } from "./domain/projects";
 
 /** Members of one Project that the lists read. */
 const MEMBERS = 1_000;
@@ -119,7 +120,7 @@ export const find = staffQuery({
     const rows = await Promise.all([...found].map(async businessId => {
       const [business, link, people] = await Promise.all([
         ctx.db.get(businessId),
-        ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique(),
+        linkOf(ctx, projectId, businessId),
         peopleInProject(ctx, projectId, businessId),
       ]);
       return business && link
@@ -137,7 +138,7 @@ export const get = staffQuery({
     const { projectId } = args, businessId = ctx.db.normalizeId("businesses", args.businessId);
     await requireProject(ctx, projectId);
     if (!businessId) return null;
-    const link = await ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
+    const link = await linkOf(ctx, projectId, businessId);
     const business = link && await ctx.db.get(businessId);
     if (!business) return null;
     const [people, chats, closed] = await Promise.all([
@@ -148,8 +149,7 @@ export const get = staffQuery({
     ]);
     // A Request closed after the customer's no was not fixed.
     const fixed = closed.filter(ticket => !declinedClose(ticket));
-    const members = await Promise.all(people.map(person => ctx.db.query("projectMembers").withIndex("by_project",
-      q => q.eq("projectId", projectId).eq("customerId", person._id)).unique()));
+    const members = await Promise.all(people.map(person => membershipOf(ctx, projectId, person._id)));
     const groups = chats.filter(chat => chat.projectId === projectId && (chat.state === "active" || chat.state === "muted"));
     // Whichever was last: what they said in the app or to a colleague, or a word in one of their LINE chats.
     const contact = groups.reduce<Doc<"businessProjects">["contact"]>((last, chat) => chat.lastEventAt > (last?.at ?? 0) ? { at: chat.lastEventAt, via: "line" } : last, link.contact);

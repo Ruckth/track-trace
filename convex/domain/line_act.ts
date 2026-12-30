@@ -9,7 +9,7 @@ import type { MutationCtx } from "../_generated/server";
 import type { LineChoice, LineChoiceInput, LineChoiceIssue } from "../../shared/line-choice";
 import { lineChoiceLimits } from "../../shared/line-choice";
 import { agreedPoints } from "../../shared/agreement";
-import { againMessage, agreedMessage, agreeMessage, heading, lineTexts, textMessage, statusWord } from "../../shared/line-messages";
+import { againMessage, agreedMessage, agreeMessage, lineTexts, textMessage, statusWord } from "../../shared/line-messages";
 import { addDays, bangkokDay, shortDay } from "../../shared/planned-day";
 import { customerTicketState } from "../../shared/ticket-state";
 import { customerActor } from "../authz";

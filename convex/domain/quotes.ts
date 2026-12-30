@@ -12,7 +12,6 @@ import { projectInDeployment } from "../pilot_access";
 import { nextWorkday } from "../../shared/planned-day";
 import { requireCurrentVersion } from "../../shared/ticket-state";
 import { cleanPrice, oneLineOf, samePrice, priceHolds } from "../../shared/request";
-import { formatTicketNumber } from "../../shared/ticket-numbers";
 import { ASK_LIMITS } from "../../shared/customer-asks";
 import { askPrice, reopenPrice, takeBackPrice, type StaffWrite } from "./asks";
 import { mutationOperation, queryOperation } from "./operation";

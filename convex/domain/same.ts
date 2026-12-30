@@ -28,6 +28,7 @@ import { stepSummary } from "./step_summary";
 import { updatePlannedFor } from "./planned";
 import { requireUsableProject } from "./projects";
 import { customerKey, membersOf, recountShared } from "./same_count";
+import { ticketByNumber } from "./ticket_search";
 
 type Ticket = Doc<"tickets">;
 type Shared = Doc<"sharedProblems">;
@@ -158,7 +159,7 @@ export const suggest = queryOperation({
     const groups = await latestShared(ctx, ticket.projectId);
     const ref = typed ? parseTicketReference(typed) : null;
     if (ref) {
-      const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q => q.eq("projectKey", ref.projectKey).eq("ticketNumber", ref.ticketNumber)).unique();
+      const row = await ticketByNumber(ctx, ref);
       rows = row && row.projectId === ticket.projectId && row.lifecycle === "active" && row._id !== ticket._id ? [row] : [];
       scoreOf = (_, found) => found ? 1 : 0;
     } else if (typed) {

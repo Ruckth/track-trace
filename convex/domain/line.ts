@@ -34,6 +34,15 @@ export async function lineChat(ctx: DbContext, id: Id<"lineChats">) {
   return chat;
 }
 
+export function chatOf(ctx: DbContext, botId: Id<"lineBots">, lineChatId: string) {
+  return ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", botId).eq("lineChatId", lineChatId)).unique();
+}
+
+/** An id or token from LINE that is short enough to keep. */
+export function isLineId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 256;
+}
+
 export function currentAssistantOptIn(chat: Doc<"lineChats">, botRevision: number, projectVisibilityVersion: number) {
   return chat.assistantEnabled === true && (chat.assistantOptIn?.botRevision ?? 0) === botRevision
     && (chat.assistantOptIn?.projectVisibilityVersion ?? 0) === projectVisibilityVersion;

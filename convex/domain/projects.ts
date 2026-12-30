@@ -10,14 +10,18 @@ export function publicProject(project: Doc<"projects">) {
   return { _id: project._id, name: project.name, key: project.key };
 }
 
-export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, actor: Pick<LiveActor, "role" | "customerId">) {
-  const { customerId } = actor;
-  if (!customerId) return false;
-  const row = await ctx.db
+/** The row that puts this customer in this Project, or null. */
+export function membershipOf(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, customerId: Id<"customers">) {
+  return ctx.db
     .query("projectMembers")
     .withIndex("by_project", (q) => q.eq("projectId", projectId).eq("customerId", customerId))
     .unique();
-  return row !== null;
+}
+
+export async function isMember(ctx: Pick<Ctx, "db">, projectId: Id<"projects">, actor: Pick<LiveActor, "role" | "customerId">) {
+  const { customerId } = actor;
+  if (!customerId) return false;
+  return await membershipOf(ctx, projectId, customerId) !== null;
 }
 
 /**

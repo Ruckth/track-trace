@@ -23,7 +23,7 @@ import { queueDelivery } from "./line_compose";
 import { chatBelongs } from "./line_news";
 import { noticeChats } from "./line_notices";
 import { pageFrames } from "./page_files";
-import { activeProjects } from "./projects";
+import { activeProjects, membershipOf } from "./projects";
 import { notifyProjectNudge } from "./staff_inbox";
 
 type Reader = Pick<QueryCtx, "db">;
@@ -55,7 +55,7 @@ export function reportsOf(ctx: Reader, { businessId, customerId }: Whose, projec
 async function hasReaders(ctx: Reader, projectId: Id<"projects">, { businessId, customerId }: Whose) {
   if (businessId !== undefined) return (await peopleInProject(ctx, projectId, businessId)).length > 0;
   return !!customerId && (await ctx.db.get(customerId))?.status === "active"
-    && await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", customerId)).unique() !== null;
+    && await membershipOf(ctx, projectId, customerId) !== null;
 }
 
 /**

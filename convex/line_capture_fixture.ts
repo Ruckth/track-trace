@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { api, internal } from "./_generated/api";
 import { internalJobAction, internalJobMutation } from "./functions";
 import { requireLocalFixtures } from "./local_fixtures";
+import { chatOf } from "./domain/line";
 
 const projectKey = "POS";
 const groupId = "Cfixture";
@@ -13,8 +14,7 @@ export const group = internalJobMutation({
     requireLocalFixtures();
     const bot = await ctx.db.get(botId);
     if (bot?.lineUserId !== "Ufixture-POS") throw new Error("LINE_REPLAY_FIXTURE_BOT_REQUIRED");
-    const existing = await ctx.db.query("lineChats").withIndex("by_bot_chat",
-      q => q.eq("botId", botId).eq("lineChatId", groupId)).unique();
+    const existing = await chatOf(ctx, botId, groupId);
     if (existing) return existing._id;
     const now = Date.now();
     return ctx.db.insert("lineChats", { botId, projectId: bot.projectId, kind: "group", lineChatId: groupId,

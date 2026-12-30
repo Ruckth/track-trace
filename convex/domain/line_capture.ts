@@ -2,7 +2,7 @@ import { v, type Infer } from "convex/values";
 import { hashTicketRequest } from "../ticket_requests";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { admittedLineProject } from "./line";
+import { admittedLineProject, chatOf, isLineId } from "./line";
 import { currentLineLifecycle } from "./line_ai_review";
 import { extractLineAiEvent, opaqueLineSenderDigest, LINE_AI_MAX_RAW_TEXT_LENGTH, LINE_AI_MAX_TEXT_LENGTH } from "./line_ai_intake";
 import { captureKind } from "../line_capture_schema";
@@ -51,10 +51,6 @@ export const captureMediaEvent = v.object({
 });
 export type LineCaptureMediaEvent = Infer<typeof captureMediaEvent>;
 
-function shortId(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= 256;
-}
-
 /** Self mentions stripped from text; `mentioned` is false when the bot is no longer mentioned. */
 function mentionText(message: Record<string, unknown>) {
   if (typeof message.text !== "string") return;
@@ -101,14 +97,14 @@ export async function trimLineCaptureEvents(botId: string, rawEvents: unknown[])
     if (kind !== "group" && kind !== "room") continue;
     const { webhookEventId, timestamp } = fields;
     const lineChatId = source![kind === "group" ? "groupId" : "roomId"];
-    if (!shortId(webhookEventId) || !Number.isSafeInteger(timestamp) || (timestamp as number) < 0 || !shortId(lineChatId)) continue;
-    const userId = shortId(source!.userId) ? source!.userId : undefined;
+    if (!isLineId(webhookEventId) || !Number.isSafeInteger(timestamp) || (timestamp as number) < 0 || !isLineId(lineChatId)) continue;
+    const userId = isLineId(source!.userId) ? source!.userId : undefined;
     const common = { webhookEventId, timestamp: timestamp as number, kind, lineChatId } as const;
 
     if (fields.type === "messageEdited") {
       if (!enabled || !userId || (fields.mode !== undefined && fields.mode !== "active")) continue;
       const message = fields.message as Record<string, unknown> | undefined;
-      if (!message || !shortId(message.id) || message.type !== "text") continue;
+      if (!message || !isLineId(message.id) || message.type !== "text") continue;
       const parsed = mentionText(message);
       if (!parsed) continue;
       result.capture.push({
@@ -135,7 +131,7 @@ export async function trimLineCaptureEvents(botId: string, rawEvents: unknown[])
       const message = fields.message as Record<string, unknown>;
       const provider = (message.contentProvider as { type?: unknown } | undefined)?.type;
       const set = message.imageSet as Record<string, unknown> | null | undefined;
-      const validSet = !!set && typeof set === "object" && shortId(set.id) && Number.isSafeInteger(set.index)
+      const validSet = !!set && typeof set === "object" && isLineId(set.id) && Number.isSafeInteger(set.index)
         && Number.isSafeInteger(set.total) && (set.index as number) >= 1 && (set.index as number) <= (set.total as number);
       result.media.push({
         ...common, messageId: extracted.messageId, senderDigest, fileType: extracted.fileType,
@@ -172,7 +168,7 @@ async function enrollmentFor(ctx: DbContext, bot: Doc<"lineBots"> | null, chat: 
 
 export async function captureEnrollment(ctx: DbContext, input: { botId: Id<"lineBots">; lineChatId: string; timestamp: number }) {
   const bot = await ctx.db.get(input.botId);
-  const chat = await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", input.botId).eq("lineChatId", input.lineChatId)).unique();
+  const chat = await chatOf(ctx, input.botId, input.lineChatId);
   const current = await enrollmentFor(ctx, bot, chat);
   if (!current || input.timestamp < current.since) return null;
   const { project, chat: currentChat } = current;
@@ -308,7 +304,7 @@ async function acceptEdit(ctx: MutationCtx, bot: Doc<"lineBots">, captureChatId:
 }
 
 async function acceptUnsend(ctx: MutationCtx, bot: Doc<"lineBots">, event: Extract<LineCaptureEvent, { eventType: "unsend" }>, now: number) {
-  const chat = await ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", bot._id).eq("lineChatId", event.lineChatId)).unique();
+  const chat = await chatOf(ctx, bot._id, event.lineChatId);
   if (!chat || chat.projectId !== bot.projectId || chat.kind !== event.kind || event.timestamp < chat.joinedAt) return;
   const intake = await ctx.db.query("lineCaptureIntakes").withIndex("by_bot_message", q => q.eq("botId", bot._id).eq("messageId", event.messageId)).unique();
   const media = await ctx.db.query("intakeMedia").withIndex("by_bot_message",

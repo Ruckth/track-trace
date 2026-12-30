@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import type { ActionCtx } from "./_generated/server";
 import { internalJobMutation, internalJobQuery, lineWebhookRoute } from "./functions";
 import { openLineSecret, verifyLineSignature } from "./line_crypto";
-import { admittedLineProject } from "./domain/line";
+import { admittedLineProject, isLineId } from "./domain/line";
 import {
   acceptLineAiEvents,
   cleanupExpiredLineAiRecords,
@@ -98,20 +98,16 @@ export const accept = internalJobMutation({
   },
 });
 
-function string(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= 256;
-}
-
 function trimEvent(value: unknown): Infer<typeof event> | undefined {
   if (!value || typeof value !== "object") return;
   const { type, timestamp, source, webhookEventId, replyToken } = value as Record<string, unknown>;
-  if (!string(webhookEventId) || typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)
+  if (!isLineId(webhookEventId) || typeof timestamp !== "number" || !Number.isSafeInteger(timestamp)
     || timestamp < 0 || !source || typeof source !== "object") return;
   const fields = source as Record<string, unknown>;
   const kind = fields.type;
   if (kind !== "group" && kind !== "room" && kind !== "user") return;
   const lineChatId = fields[kind === "group" ? "groupId" : kind === "room" ? "roomId" : "userId"];
-  if (!string(lineChatId)) return;
+  if (!isLineId(lineChatId)) return;
   if (type === "follow" || type === "unfollow") {
     if (kind !== "user") return;
   } else if (type === "join" || type === "leave" || type === "memberJoined" || type === "memberLeft") {
@@ -119,7 +115,7 @@ function trimEvent(value: unknown): Infer<typeof event> | undefined {
   } else return;
   return {
     webhookEventId, timestamp, kind, lineChatId, type,
-    payload: type === "join" && string(replyToken) ? { replyToken } : {},
+    payload: type === "join" && isLineId(replyToken) ? { replyToken } : {},
   };
 }
 

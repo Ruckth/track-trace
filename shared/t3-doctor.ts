@@ -16,8 +16,6 @@ export const t3HostPattern = /^[a-f0-9]{64}$/;
 export const t3ReleaseIdPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
 export const t3ProviderNames = { codex: "Codex", claude: "Claude" } as const;
 
-export type T3Provider = keyof typeof t3ProviderNames;
-
 /** `change` also creates Tickets and replies to customers. */
 export type TicketKeyPermission = "read" | "change";
 

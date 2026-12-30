@@ -40,13 +40,14 @@ import { PRICE_LIMITS, startNeeds, priceHolds } from "../../shared/request";
 import { activeProjects } from "./projects";
 import { readOnce } from "./read_once";
 import { bangkokDay, isoDay, readIsoDay } from "../../shared/planned-day";
-import { OPEN_STATUSES, projectTotals, ticketDetail, ticketTagResolver } from "./reads";
-import { scanRanked } from "./ticket_search";
+import { projectTotals, ticketDetail, ticketTagResolver } from "./reads";
+import { scanRanked, ticketByNumber } from "./ticket_search";
 import { parseSearch } from "../../shared/search-pieces";
-import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
+import { requireRoutingStaff, routingStaffDirectory, routingStaffReader, STAFF_DIRECTORY } from "./routing_identity";
 import { setTicketTags } from "./tags";
 import { onIntake, teamLoad, todayGroups } from "./today";
 import { assign } from "./ticket_assignment";
+import { OPEN_STATUSES } from "../../shared/ticket-status-words";
 
 type Ticket = Doc<"tickets">;
 type Reader = QueryCtx | MutationCtx;
@@ -60,7 +61,6 @@ const MAX_CHANGE = 25;
 const MAX_THREAD = 30;
 const NOTE_ROWS = 20;
 const MINE_ROWS = 10;
-const DIRECTORY_LIMIT = 200;
 
 /** A stable code plus what the caller needs to correct the call without another read. */
 function refused(code: string, detail: string, ref?: string) {
@@ -104,8 +104,7 @@ function requireVisibleProject(projects: { key: string }[], key: string) {
 async function ticketByRef(ctx: Reader & Scoped, value: string) {
   const ref = parseTicketReference(value);
   if (!ref) throw refused("INVALID_TICKET", `"${value}" is not a Ticket reference.`);
-  const row = await ctx.db.query("tickets").withIndex("by_project_ticket", q =>
-    q.eq("projectKey", ref.projectKey).eq("ticketNumber", ref.ticketNumber)).unique();
+  const row = await ticketByNumber(ctx, ref);
   if (ctx.onlyProjectId && row?.projectId !== ctx.onlyProjectId) return null;
   return row && row.lifecycle !== "purging" && await projectInDeployment(ctx, row.projectId) ? row : null;
 }
@@ -115,7 +114,7 @@ async function assigneeId(ctx: Reader & { session: Doc<"sessionAdmissions"> }, v
   const wanted = value.trim().toLowerCase();
   if (wanted === "none") return undefined;
   if (wanted === "me") return (await requireRoutingStaff(ctx, ctx.session)).staffId;
-  const staff = await routingStaffDirectory(ctx, DIRECTORY_LIMIT);
+  const staff = await routingStaffDirectory(ctx, STAFF_DIRECTORY);
   const exact = staff.filter(member => member.name.toLowerCase() === wanted);
   // Every name starts with a blank one, so an unset value would pick whoever is alone on the team.
   const matches = exact.length || !wanted ? exact : staff.filter(member => member.name.toLowerCase().startsWith(wanted));

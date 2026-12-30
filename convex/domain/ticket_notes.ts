@@ -9,14 +9,13 @@ import { findMentions, MAX_NOTE_LENGTH } from "../../shared/ticket-notes";
 import { projectInDeployment } from "../pilot_access";
 import { normalizeRequestId } from "../ticket_requests";
 import { keyNameReader } from "./key_audit";
-import { requireRoutingStaff, routingStaffDirectory, routingStaffReader } from "./routing_identity";
+import { requireRoutingStaff, routingStaffDirectory, routingStaffReader, STAFF_DIRECTORY } from "./routing_identity";
 import { notifyMention } from "./staff_inbox";
 
 /** How many of a Ticket's notes are shown, newest first. */
 const MAX_NOTES = 200;
 /** Read past the limit, for notes deleted a moment ago and not yet erased. */
 const DELETED_MARGIN = 5;
-const DIRECTORY_LIMIT = 200;
 /** How long Undo can bring a deleted note back before its words are erased. */
 export const NOTE_UNDO_MS = 10 * 60_000;
 
@@ -62,12 +61,12 @@ export async function listNotes(ctx: QueryCtx & Session, ticketId: Id<"tickets">
 /** Everybody who can be named: staff use every active Project. */
 export async function notePeople(ctx: QueryCtx & Session) {
   const me = await requireRoutingStaff(ctx, ctx.session);
-  return (await routingStaffDirectory(ctx, DIRECTORY_LIMIT)).map(person => ({ staffId: person.staffId, name: person.name, me: person.staffId === me.staffId }));
+  return (await routingStaffDirectory(ctx, STAFF_DIRECTORY)).map(person => ({ staffId: person.staffId, name: person.name, me: person.staffId === me.staffId }));
 }
 
 /** Who the words name, and one alert for each of them who had none yet. The writer alerts nobody else twice, and never themselves. */
 async function mention(ctx: MutationCtx, ticket: Doc<"tickets">, noteId: Id<"ticketNotes">, body: string, writer: string, alerted: string[]) {
-  const directory = await routingStaffDirectory(ctx, DIRECTORY_LIMIT);
+  const directory = await routingStaffDirectory(ctx, STAFF_DIRECTORY);
   const mentions = [...new Set(findMentions(body, directory).map(found => found.person.staffId))].filter(staffId => staffId !== writer);
   const fresh = mentions.filter(staffId => !alerted.includes(staffId));
   for (const staffId of fresh) await notifyMention(ctx, ticket, staffId, noteId);

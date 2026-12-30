@@ -7,15 +7,23 @@ import { countLoad } from "./staff_load";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { keyNameReader } from "./key_audit";
-import { mutationOperation, queryOperation } from "./operation";
+import { mutationOperation, queryOperation, type MutationAccess } from "./operation";
 import { findUsableProject, requireUsableProject } from "./projects";
 import { requireRoutingStaff, routingStaffForSession, routingStaffReader, type RoutingDb } from "./routing_identity";
 import { currentRoutingPolicy, eligibleStaff, rosterFor, type Policy } from "./routing_policy";
 
-export async function activeRoutingTicket(ctx: RoutingDb, ticketId: Id<"tickets">) {
+async function activeRoutingTicket(ctx: RoutingDb, ticketId: Id<"tickets">) {
   const ticket = await ctx.db.get(ticketId);
   if (!ticket || ticket.lifecycle !== "active") throw new Error("TICKET_UNAVAILABLE");
   return ticket;
+}
+
+/** Named staff who may use the Project of this active Ticket, with both. */
+export async function staffOnRoutingTicket(ctx: MutationAccess, ticketId: Id<"tickets">) {
+  const staff = await requireRoutingStaff(ctx, ctx.session);
+  const ticket = await activeRoutingTicket(ctx, ticketId);
+  await requireUsableProject(ctx, ctx.actor, ticket.projectId);
+  return { staff, ticket };
 }
 
 type WriteAssignment = {
@@ -64,9 +72,7 @@ export const assign = mutationOperation({
     area: v.optional(v.string()), assignee: v.optional(v.string()), held: v.boolean(),
   },
   handler: async (ctx, { ticketId, expectedVersion, area, assignee, held }) => {
-    const staff = await requireRoutingStaff(ctx, ctx.session);
-    const ticket = await activeRoutingTicket(ctx, ticketId);
-    await requireUsableProject(ctx, ctx.actor, ticket.projectId);
+    const { staff, ticket } = await staffOnRoutingTicket(ctx, ticketId);
     const policy = await currentRoutingPolicy(ctx, ticket.projectId);
     return await assignManually(ctx, ticket, policy, expectedVersion, { area, assignee, held, staffId: staff.staffId }, Date.now());
   },

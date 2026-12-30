@@ -49,6 +49,7 @@ import {
   createTicketRecord,
   recordAnnotationEvent,
 } from "./tickets";
+import { ticketByNumber } from "./ticket_search";
 
 /**
  * Loads a ticket the actor may read, or null. Denied and non-existent tickets are
@@ -193,10 +194,7 @@ export const getTicketByTicketNumber = queryOperation({
   },
   handler: async (ctx, args) => {
     const projectKey = normalizeProjectKey(args.projectKey);
-    const doc = await ctx.db
-      .query("tickets")
-      .withIndex("by_project_ticket", (q) => q.eq("projectKey", projectKey).eq("ticketNumber", args.ticketNumber))
-      .unique();
+    const doc = await ticketByNumber(ctx, { projectKey, ticketNumber: args.ticketNumber });
     if (!doc || doc.lifecycle === "purging" || (!args.includeDeleted && doc.lifecycle !== "active")
       || !await projectInDeployment(ctx, doc.projectId)) return null;
     const detail = await ticketDetail(ctx, doc, await resolveTicketTags(ctx, doc));
@@ -754,6 +752,17 @@ export const ownArchivedTickets = queryOperation({
   },
 });
 
+/** Writes a Ticket's changed annotations, with the history of the one that changed. */
+async function changeAnnotations(ctx: MutationAccess, doc: Doc<"tickets">, expectedVersion: number, annotations: Doc<"tickets">["annotations"], now: number,
+  change: Pick<Parameters<typeof recordAnnotationEvent>[1], "annotationId" | "action" | "before" | "after">) {
+  const author = { sessionId: ctx.session._id, ...actorFields(ctx.actor) };
+  const { version, eventId: ticketEventId } = await applyTicketChange(ctx, {
+    doc, expectedVersion, changes: { annotations }, action: "annotation_changed", author, now,
+  });
+  const eventId = await recordAnnotationEvent(ctx, { ticketEventId, ticketId: doc._id, ...change, ...author, createdAt: now });
+  return { eventId, version };
+}
+
 export const addAnnotation = mutationOperation({
   args: {
     id: v.id("tickets"),
@@ -767,7 +776,7 @@ export const addAnnotation = mutationOperation({
   },
   handler: async (ctx, args) => {
     requireLegacyMedia();
-    const { session, actor } = ctx;
+    const { actor } = ctx;
     const doc = await requireWritableTicket(ctx, actor, args.id);
 
     const annotations = doc.annotations;
@@ -775,20 +784,8 @@ export const addAnnotation = mutationOperation({
     const now = Date.now();
     const annotation = createAnnotationRecord(doc.media, args, label, crypto.randomUUID(), now);
 
-    const { version, eventId: ticketEventId } = await applyTicketChange(ctx, {
-      doc, expectedVersion: args.expectedVersion, changes: { annotations: [...annotations, annotation] },
-      action: "annotation_changed", author: { sessionId: session._id, ...actorFields(actor) }, now,
-    });
-
-    await recordAnnotationEvent(ctx, {
-      ticketEventId,
-      ticketId: args.id,
-      annotationId: annotation.id,
-      action: "created",
-      after: annotation,
-      sessionId: session._id,
-      ...actorFields(actor),
-      createdAt: now,
+    const { version } = await changeAnnotations(ctx, doc, args.expectedVersion, [...annotations, annotation], now, {
+      annotationId: annotation.id, action: "created", after: annotation,
     });
 
     return { annotationId: annotation.id, version };
@@ -807,7 +804,7 @@ export const updateAnnotation = mutationOperation({
   },
   handler: async (ctx, args) => {
     requireLegacyMedia();
-    const { session, actor } = ctx;
+    const { actor } = ctx;
     const doc = await requireWritableTicket(ctx, actor, args.id);
 
     const index = (doc.annotations).findIndex((item) => item.id === args.annotationId);
@@ -819,22 +816,9 @@ export const updateAnnotation = mutationOperation({
     const after = updateAnnotationRecord(before, args, now);
     annotations[index] = after;
 
-    const { version, eventId: ticketEventId } = await applyTicketChange(ctx, {
-      doc, expectedVersion: args.expectedVersion, changes: { annotations },
-      action: "annotation_changed", author: { sessionId: session._id, ...actorFields(actor) }, now,
+    return await changeAnnotations(ctx, doc, args.expectedVersion, annotations, now, {
+      annotationId: args.annotationId, action: "updated", before, after,
     });
-    const eventId = await recordAnnotationEvent(ctx, {
-      ticketEventId,
-      ticketId: args.id,
-      annotationId: args.annotationId,
-      action: "updated",
-      before,
-      after,
-      sessionId: session._id,
-      ...actorFields(actor),
-      createdAt: now,
-    });
-    return { eventId, version };
   },
 });
 
@@ -842,7 +826,7 @@ export const undoAnnotationUpdate = mutationOperation({
   args: { eventId: v.id("annotationEvents"), expectedVersion: v.number() },
   handler: async (ctx, args) => {
     requireLegacyMedia();
-    const { session, actor } = ctx;
+    const { actor } = ctx;
     const event = await ctx.db.get(args.eventId);
     if (!event) throw new Error("TICKET_UNAVAILABLE");
     // Ownership first, for the same reason as undoTicketEdit.
@@ -860,20 +844,8 @@ export const undoAnnotationUpdate = mutationOperation({
     const before = annotations[index];
     const after = { ...event.before, updatedAt: now };
     annotations[index] = after;
-    const { eventId: ticketEventId } = await applyTicketChange(ctx, {
-      doc, expectedVersion: args.expectedVersion, changes: { annotations },
-      action: "annotation_changed", author: { sessionId: session._id, ...actorFields(actor) }, now,
-    });
-    await recordAnnotationEvent(ctx, {
-      ticketEventId,
-      ticketId: doc._id,
-      annotationId: event.annotationId,
-      action: "update_undone",
-      before,
-      after,
-      sessionId: session._id,
-      ...actorFields(actor),
-      createdAt: now,
+    await changeAnnotations(ctx, doc, args.expectedVersion, annotations, now, {
+      annotationId: event.annotationId, action: "update_undone", before, after,
     });
   },
 });
@@ -886,7 +858,7 @@ export const removeAnnotation = mutationOperation({
   },
   handler: async (ctx, args) => {
     requireLegacyMedia();
-    const { session, actor } = ctx;
+    const { actor } = ctx;
     const doc = await requireWritableTicket(ctx, actor, args.id);
 
     const index = (doc.annotations).findIndex((item) => item.id === args.annotationId);
@@ -897,20 +869,8 @@ export const removeAnnotation = mutationOperation({
     const now = Date.now();
     const after = softDeleteAnnotationRecord(before, now);
     annotations[index] = after;
-    const { version, eventId: ticketEventId } = await applyTicketChange(ctx, {
-      doc, expectedVersion: args.expectedVersion, changes: { annotations },
-      action: "annotation_changed", author: { sessionId: session._id, ...actorFields(actor) }, now,
-    });
-    await recordAnnotationEvent(ctx, {
-      ticketEventId,
-      ticketId: args.id,
-      annotationId: args.annotationId,
-      action: "deleted",
-      before,
-      after,
-      sessionId: session._id,
-      ...actorFields(actor),
-      createdAt: now,
+    const { version } = await changeAnnotations(ctx, doc, args.expectedVersion, annotations, now, {
+      annotationId: args.annotationId, action: "deleted", before, after,
     });
     return { version };
   },
@@ -924,7 +884,7 @@ export const restoreAnnotation = mutationOperation({
   },
   handler: async (ctx, args) => {
     requireLegacyMedia();
-    const { session, actor } = ctx;
+    const { actor } = ctx;
     const doc = await requireWritableTicket(ctx, actor, args.id);
 
     const index = (doc.annotations).findIndex((item) => item.id === args.annotationId);
@@ -936,20 +896,8 @@ export const restoreAnnotation = mutationOperation({
     const after = restoreAnnotationRecord(before, now);
     annotations[index] = after;
 
-    const { version, eventId: ticketEventId } = await applyTicketChange(ctx, {
-      doc, expectedVersion: args.expectedVersion, changes: { annotations },
-      action: "annotation_changed", author: { sessionId: session._id, ...actorFields(actor) }, now,
-    });
-    await recordAnnotationEvent(ctx, {
-      ticketEventId,
-      ticketId: args.id,
-      annotationId: args.annotationId,
-      action: "restored",
-      before,
-      after,
-      sessionId: session._id,
-      ...actorFields(actor),
-      createdAt: now,
+    const { version } = await changeAnnotations(ctx, doc, args.expectedVersion, annotations, now, {
+      annotationId: args.annotationId, action: "restored", before, after,
     });
     return { version };
   },

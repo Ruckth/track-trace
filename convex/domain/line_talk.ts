@@ -45,6 +45,7 @@ import { createTicketRecord } from "./tickets";
 import { latestStaffRequest } from "./turn";
 import { openedMessage, workTapped } from "./line_work";
 import { planFiles, sentWith, type SentWith } from "./line_files";
+import { chatOf } from "./line";
 
 const LIST = 10;
 /** Spoken requests answered in one chat within ten minutes. Past it the bot says nothing. */
@@ -132,9 +133,6 @@ export async function trimLineTalk(botId: string, rawEvents: unknown[]): Promise
   }
   return found;
 }
-
-const chatOf = (ctx: MutationCtx, botId: Id<"lineBots">, lineChatId: string) =>
-  ctx.db.query("lineChats").withIndex("by_bot_chat", q => q.eq("botId", botId).eq("lineChatId", lineChatId)).unique();
 
 /** A reply to a message of the bot in this chat. Words for an issue also need somebody they can be saved for. */
 async function repliesToBot(ctx: MutationCtx, botId: Id<"lineBots">, event: TalkEvent) {

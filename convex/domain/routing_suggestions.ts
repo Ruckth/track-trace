@@ -2,7 +2,7 @@ import { todayKeys } from "../../shared/ticket-queue";
 import { v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { ROUTING_LIMITS } from "../../shared/ticket-routing";
-import type { Doc, Id } from "../_generated/dataModel";
+import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { classificationInput } from "../routing_schema";
 import { hashTicketRequest, normalizeRequestId } from "../ticket_requests";
@@ -10,7 +10,7 @@ import { mutationOperation, queryOperation } from "./operation";
 import { requireUsableProject } from "./projects";
 import { requireRoutingStaff, type RoutingDb } from "./routing_identity";
 import { chooseAssignee, currentRoutingPolicy, routeTicket, validateTicketClassification, type Policy } from "./routing_policy";
-import { activeRoutingTicket, assignManually } from "./ticket_assignment";
+import { assignManually, staffOnRoutingTicket } from "./ticket_assignment";
 import { requireCurrentVersion } from "../../shared/ticket-state";
 import { recountFixes } from "./versions";
 
@@ -91,9 +91,7 @@ async function suggestRule(ctx: MutationCtx, request: Request, ticket: Doc<"tick
 export const checkRule = mutationOperation({
   args: { ticketId: v.id("tickets"), expectedVersion: v.number(), requestId: v.string() },
   handler: async (ctx, { ticketId, expectedVersion, requestId }) => {
-    const staff = await requireRoutingStaff(ctx, ctx.session);
-    const ticket = await activeRoutingTicket(ctx, ticketId);
-    await requireUsableProject(ctx, ctx.actor, ticket.projectId);
+    const { staff, ticket } = await staffOnRoutingTicket(ctx, ticketId);
     const policy = await currentRoutingPolicy(ctx, ticket.projectId);
     const request = { source: "rule" as const, caller: staff.staffId, requestId: normalizeRequestId(requestId),
       ...await hashTicketRequest(JSON.stringify([ticket.projectId, ticketId, expectedVersion])) };
@@ -115,9 +113,7 @@ export const classify = mutationOperation({
     value: classificationInput,
   },
   handler: async (ctx, { ticketId, expectedVersion, value }) => {
-    const staff = await requireRoutingStaff(ctx, ctx.session);
-    const ticket = await activeRoutingTicket(ctx, ticketId);
-    await requireUsableProject(ctx, ctx.actor, ticket.projectId);
+    const { staff, ticket } = await staffOnRoutingTicket(ctx, ticketId);
     const version = requireCurrentVersion(ticket, expectedVersion) + 1;
     await validateTicketClassification(ctx, ticket.projectId, value);
     const routingClassification = { ...value, reviewed: true };

@@ -5,10 +5,10 @@
  */
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { OPEN_STATUSES } from "../../shared/ticket-status-words";
 
 /** The most counted for one person; a row holding it reads as "99+". */
 export const LOAD_COUNT = 100;
-const OPEN = ["new", "acknowledged", "in_progress", "waiting"] as const;
 
 /** Counts one person's open Tickets of a Project again. An undefined `staffId` is nobody's. */
 export async function recountLoad(ctx: MutationCtx, projectId: Id<"projects">, staffId: string | undefined) {
@@ -16,7 +16,7 @@ export async function recountLoad(ctx: MutationCtx, projectId: Id<"projects">, s
     q.eq("projectId", projectId).eq("lifecycle", "active").eq("assigneeStaffId", staffId).gt("queueKey", 0)).take(LOAD_COUNT)).length;
   // Numbers rise with age, so the first of each status is the oldest one there.
   let oldest: number | undefined;
-  for (const status of OPEN) {
+  for (const status of OPEN_STATUSES) {
     const first = await ctx.db.query("tickets").withIndex("by_project_assignee_lane", q =>
       q.eq("projectId", projectId).eq("lifecycle", "active").eq("assigneeStaffId", staffId).eq("status", status)).first();
     if (first) oldest = Math.min(oldest ?? first.createdAt, first.createdAt);

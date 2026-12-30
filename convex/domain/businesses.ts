@@ -9,12 +9,14 @@ import { businessName, businessNameKey, CUSTOMERS_LIMIT } from "../../shared/cus
 import { hasCustomer, type LiveActor } from "../authz";
 import type { MutationAccess } from "./operation";
 import { readOnce } from "./read_once";
+import { membershipOf } from "./projects";
 
 type Reader = Pick<QueryCtx, "db">;
 type BusinessId = Id<"businesses">;
 type Contact = NonNullable<Doc<"businessProjects">["contact"]>;
 
-const linkOf = (ctx: Reader, projectId: Id<"projects">, businessId: BusinessId) =>
+/** The row that lists this customer in this Project, or null. */
+export const linkOf = (ctx: Reader, projectId: Id<"projects">, businessId: BusinessId) =>
   ctx.db.query("businessProjects").withIndex("by_project", q => q.eq("projectId", projectId).eq("businessId", businessId)).unique();
 
 /** The customer is one of this Project's from now on. */
@@ -206,7 +208,7 @@ const ACTIVE_PEOPLE = 1_000;
 export async function peopleInProject(ctx: Reader, projectId: Id<"projects">, businessId: BusinessId) {
   const people = await ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId).eq("status", "active")).take(ACTIVE_PEOPLE);
   const rows = await Promise.all(people.map(async person => {
-    const member = await ctx.db.query("projectMembers").withIndex("by_project", q => q.eq("projectId", projectId).eq("customerId", person._id)).unique();
+    const member = await membershipOf(ctx, projectId, person._id);
     return { person, member };
   }));
   return rows.flatMap(({ person, member }) => member ? [{ person, member }] : []).slice(0, CUSTOMERS_LIMIT.people);

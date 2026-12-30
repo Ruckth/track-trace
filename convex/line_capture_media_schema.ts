@@ -98,9 +98,7 @@ export const lineCaptureMediaTables = {
     .index("by_reclaim", ["reclaimAfter"]),
 };
 
-export type IntakeMediaState = Infer<typeof intakeMediaState>;
 export type IntakeMediaWarningCode = Infer<typeof intakeMediaWarningCode>;
-export type IntakeMediaFileType = Infer<typeof intakeMediaFileType>;
 export type IntakeMediaContentType = Infer<typeof intakeMediaContentType>;
 
 export type StaffIntakeMediaItem = {

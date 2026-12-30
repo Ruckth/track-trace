@@ -13,6 +13,9 @@ const TICKET_STATUSES = [
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 type StoredTicketStatus = "new" | "acknowledged" | "in_progress" | "waiting" | "done";
 
+/** The stored statuses of a Ticket that is not resolved. */
+export const OPEN_STATUSES = ["new", "acknowledged", "in_progress", "waiting"] as const;
+
 const STORED_BY_PUBLIC: Record<TicketStatus, StoredTicketStatus> = {
   new: "new",
   acknowledged: "acknowledged",
