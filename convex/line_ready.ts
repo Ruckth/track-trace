@@ -72,6 +72,7 @@ export const list = staffQuery({
       .withIndex("by_project_shared", q => q.eq("projectId", projectId).eq("shared", true)).order("desc").take(MISSES))
       .map(row => ({ word: row.typed, count: row.count }));
     const waiting = !line ? [] : await ctx.db.query("lineQuestions")
+      // eslint-disable-next-line local/no-clock-in-queries -- words are kept one day, also when the job that closes a question is late
       .withIndex("by_project_state", q => q.eq("projectId", projectId).eq("state", "waiting").gt("expiresAt", Date.now())).take(30);
     const questions = await Promise.all(waiting.map(async row => ({
       id: row._id, text: (row.text ?? "").slice(0, 120), chat: nameOf(await ctx.db.get(row.chatId)), at: row.createdAt,
@@ -88,6 +89,7 @@ export const question = staffQuery({
     const id = ctx.db.normalizeId("lineQuestions", args.id), row = id && await ctx.db.get(id);
     if (!row || !await lineTalkEnabled(ctx)) return null;
     await lineProject(ctx, row.projectId);
+    // eslint-disable-next-line local/no-clock-in-queries -- words are kept one day, also when the job that closes a question is late
     const state = row.state === "waiting" && row.expiresAt <= Date.now() ? "expired" as const : row.state;
     const chat = await ctx.db.get(row.chatId);
     const base = { id: row._id, projectId: row.projectId, state, chat: nameOf(chat), at: row.createdAt };

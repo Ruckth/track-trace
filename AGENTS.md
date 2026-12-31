@@ -151,6 +151,13 @@ While iterating, run only what you touched:
 - `pnpm test:convex tests/convex/<name>.test.ts` runs one Convex test file.
 - `pnpm typecheck` uses the native TypeScript checker and is incremental.
 
+Convex does not run a query again when time passes, so `pnpm lint` reports a clock
+or random read written inside a query handler. It does not see one in a helper: do not
+move a read there to pass. Return the timestamp and let the screen decide with
+`useMinute()`, or take an optional rounded time as an argument. Where the server's
+time has to decide (security, expiry, leases, delivery), keep the read with
+`// eslint-disable-next-line local/no-clock-in-queries -- reason`.
+
 Before reporting work as done, push to a draft pull request and wait for its
 `check` job. It runs `pnpm check` (the type check, lint, both test suites and the
 production build), then `pnpm typecheck:tsc`, and fails on Convex bindings you

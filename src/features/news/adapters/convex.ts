@@ -3,7 +3,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 
 export const useOfferedVersions = (ticketId: Id<"tickets">) => useQuery(api.versions.offered, { ticketId });
-export const useVersions = (projectId: Id<"projects">) => useQuery(api.versions.list, { projectId });
+export const useVersions = (projectId: Id<"projects">, month: number) => useQuery(api.versions.list, { projectId, month });
 export type Version = NonNullable<ReturnType<typeof useVersions>>["versions"][number];
 export const useVersionFixes = (versionId: Id<"projectVersions">) => usePaginatedQuery(api.versions.fixes, { versionId }, { initialNumItems: 50 });
 export type VersionFix = ReturnType<typeof useVersionFixes>["results"][number];

@@ -187,3 +187,16 @@ test.each([["customers first", false], ["the queue first", true]])("an older res
   expect(doneAt).toBe(resolved);
   expect((await t.query(api.businesses.get, { token: staff, projectId, businessId: businessId! }))!.fixed).toBe(0);
 });
+
+test("what was fixed this month follows the month the screen sends, and the server's own for a tab that sends none", async () => {
+  const november = Date.parse("2026-11-01T00:00:00+07:00"), december = Date.parse("2026-12-01T00:00:00+07:00");
+  vi.setSystemTime(november + 20 * 86_400_000);
+  const { t, staff, nok, projectId, clinic, create } = await customersFixture();
+  const id = await create(nok.token);
+  await t.mutation(api.tickets.updateTicketStatus, { token: staff, id, status: "done", expectedVersion: 0 });
+  const fixed = async (month?: number) => (await t.query(api.businesses.get, { token: staff, projectId, businessId: clinic, month }))!.fixed;
+  expect([await fixed(), await fixed(november), await fixed(december)]).toEqual([1, 1, 0]);
+  // Any time in the month will do, and the server's clock no longer counts.
+  vi.setSystemTime(december + 1);
+  expect([await fixed(), await fixed(december - 1), await fixed(december)]).toEqual([0, 1, 0]);
+});

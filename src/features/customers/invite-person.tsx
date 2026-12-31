@@ -9,10 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Notice } from "@/components/ui/notice";
 import { PictureSteps } from "@/components/ui/picture-steps";
 import { Rows, Section } from "@/components/ui/section";
-import { useInvitationLink } from "@/components/use-invitation-link";
+import { useInvitationLink, withExpiry } from "@/components/use-invitation-link";
 import { dayLabel } from "@/lib/activity-time";
 import { useI18n } from "@/lib/i18n";
 import { useStaffCopy } from "@/lib/staff-copy";
+import { useMinute } from "@/lib/use-minute";
 import type { ProjectSummary } from "@/lib/types";
 import type { Invitation, usePeopleActions } from "./adapters/customers";
 import { useCustomersCopy } from "./customers-copy";
@@ -60,16 +61,17 @@ export function InvitePerson({ project, people, customer }: { project: ProjectSu
 }
 
 /** Links nobody has used yet. */
-export function PendingInvitations({ people, invitations, nameOf }: { people: People; invitations?: Invitation[]; nameOf?: (businessId?: string) => string | undefined }) {
+export function PendingInvitations({ people, invitations: listed, nameOf }: { people: People; invitations?: Invitation[]; nameOf?: (businessId?: string) => string | undefined }) {
   const { t, language } = useI18n();
   const { ask, prompt } = useConfirm();
   const { busy, error, run } = useCustomerTask();
+  const invitations = withExpiry(listed ?? [], useMinute());
   async function revoke(invite: Invitation) {
     if (!invite.expired && !await ask({ title: invite.label ? t("revokeInviteTitle", { name: invite.label }) : t("revokeUnnamedTitle"),
       description: t("revokeInviteBody"), confirmLabel: t("revokeLink") })) return;
     await run(() => people.revoke({ invitationId: invite.invitationId }));
   }
-  if (!invitations?.length) return prompt;
+  if (!invitations.length) return prompt;
   return <div className="space-y-1">
     <h3 className="text-sm font-medium">{t("invitationsPending", { count: String(invitations.length) })}</h3>
     <Rows>{invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-x-3 px-1 py-1.5">

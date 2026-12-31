@@ -128,6 +128,7 @@ export const getAssignment = queryOperation({
       assigneeName: person?.name,
       needsReview: ticket.lifecycle === "active" && ticket.assigneeStaffId !== undefined && (
         !!ticket.assignment?.area && !(rosterFor(policy, ticket.assignment.area) ?? []).includes(ticket.assigneeStaffId)
+        // eslint-disable-next-line local/no-clock-in-queries -- the check that assigning makes; here only a notice depends on it
         || !await eligibleStaff(ctx, ticket.projectId, ticket.assigneeStaffId, Date.now())
       ),
       events: await Promise.all(events.map(async event => ({

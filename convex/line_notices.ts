@@ -467,6 +467,7 @@ export const list = staffQuery({
       lineTalkEnabled(ctx), noticeChats(ctx, projectId),
       latestAndInApp(ctx, projectId),
     ]);
+    // eslint-disable-next-line local/no-clock-in-queries -- the server decides how long a line may go again; latestAndInApp reads the clock here too
     const now = Date.now(), newer = new Set<Id<"lineChats">>(), items = [];
     // Every notice names the same groups again.
     const chatOnce = readOnce((id: Id<"lineChats">) => ctx.db.get(id));

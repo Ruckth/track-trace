@@ -149,3 +149,10 @@ test("versions with many big Tickets still list, and each one's Tickets come in 
   } while (cursor);
   expect(seen).toBe(121);
 }, 60_000);
+
+test("the next name follows the month the screen sends, and the server's own for a tab that sends none", async () => {
+  const f = await setup();
+  await f.save("26.12.03");
+  const next = async (month?: number) => (await f.t.query(api.versions.list, { token: TOKEN.owner, projectId: f.projectId, month })).next;
+  expect([await next(), await next(DAY_)]).toEqual(["26.11.01", "26.12.04"]);
+});

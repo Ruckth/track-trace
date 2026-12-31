@@ -1,7 +1,7 @@
 import { namedIdentityEpoch } from "../pilot_access";
 import { replaceIntakeTeam } from "./staff_inbox";
 import { v } from "convex/values";
-import { evaluateTicketRule, ROUTING_LIMITS } from "../../shared/ticket-routing";
+import { evaluateTicketRule, ROUTING_LIMITS, takesTickets } from "../../shared/ticket-routing";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { area, classificationInput, rule, vocabularyEntry } from "../routing_schema";
@@ -78,10 +78,7 @@ async function availability(ctx: RoutingDb, projectId: Id<"projects">, staffId: 
 }
 export async function eligibleStaff(ctx: RoutingDb, projectId: Id<"projects">, staffId: string, now: number) {
   const [staff, state] = await Promise.all([routingStaffById(ctx, staffId), availability(ctx, projectId, staffId)]);
-  return Boolean(staff?.active && isAvailable(state, now));
-}
-function isAvailable(state: Awaited<ReturnType<typeof availability>>, now: number) {
-  return state?.available !== false && (state?.awayUntil ?? 0) <= now;
+  return Boolean(staff?.active && takesTickets(state, now));
 }
 export function rosterFor(policy: Policy, code?: string) {
   const area = policy.areas.find(item => item.active && item.code === code);
@@ -112,10 +109,11 @@ export const getSettings = queryOperation({
     if (!staff?.active) return null;
     const policy = await currentRoutingPolicy(ctx, projectId);
     const directory = await routingStaffDirectory(ctx, ROUTING_LIMITS.staff + 1);
-    const now = Date.now();
     const people = await Promise.all(directory.slice(0, ROUTING_LIMITS.staff).map(async ({ staffId, name, active }) => {
       const state = await availability(ctx, projectId, staffId);
-      return { staffId, name, active, available: active && isAvailable(state, now),
+      // eslint-disable-next-line local/no-clock-in-queries -- read only for somebody with a time to come back; the page goes on from awayUntil
+      const now = state?.awayUntil === undefined ? 0 : Date.now();
+      return { staffId, name, active, available: active && takesTickets(state, now),
         acceptsAssignments: state?.available ?? true, awayUntil: state?.awayUntil };
     }));
     const own = await availability(ctx, projectId, staff.staffId);

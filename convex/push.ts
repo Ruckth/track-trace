@@ -170,6 +170,7 @@ async function words(ctx: QueryCtx, item: Doc<"staffInbox">, ticket: Doc<"ticket
 export const prepare = internalJobQuery({
   name: "push:prepare", args: { itemId: v.id("staffInbox"), deviceId: v.id("pushDevices") },
   handler: async (ctx, { itemId, deviceId }) => {
+    // eslint-disable-next-line local/no-clock-in-queries -- checked right before the send, so that nothing goes out at night
     const now = Date.now();
     const [item, device] = await Promise.all([ctx.db.get(itemId), ctx.db.get(deviceId)]);
     if (!pushConfig() || quiet(now) || !item || !device || device.staffId !== item.staffId || !await deviceIsLive(ctx, device)) return null;

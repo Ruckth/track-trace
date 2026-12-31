@@ -11,6 +11,8 @@ import { Rows, Section } from "@/components/ui/section";
 import { useI18n } from "@/lib/i18n";
 import type { ProjectSummary } from "@/lib/types";
 import type { NewsDraft } from "@/features/line/line-notices";
+import { useMinute } from "@/lib/use-minute";
+import { monthStart } from "../../../shared/customer-report";
 import { isoDay, readIsoDay, shortDay } from "../../../shared/planned-day";
 import { nextVersionName, VERSION_NAME, VERSION_NOTE } from "../../../shared/versions";
 import { useAddVersion, useChangeVersion, useVersionFixes, useVersions, type Version, type VersionFix } from "./adapters/convex";
@@ -80,7 +82,7 @@ function Fixes({ version, write }: { version: Version; write: (draft: NewsDraft)
 function List({ project, write }: { project: ProjectSummary; write: (draft: NewsDraft) => void }) {
   const copy = useVersionCopy();
   const { language } = useI18n();
-  const data = useVersions(project._id);
+  const data = useVersions(project._id, monthStart(useMinute()));
   /** `true`: a new one. Otherwise the version that is being changed. */
   const [form, setForm] = useState<true | string>();
   if (!data) return <Loading />;

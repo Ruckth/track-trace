@@ -214,8 +214,9 @@ export const hint = queryOperation({
   },
 });
 
-/** A line that still waits long after it should have gone did not go. */
-const stuck = (send: Send, item: Item, now: number) => send.state === "going" && item.state === "waiting" && now - (item.againAt ?? send.sendAt) >= SAME_STUCK_MS;
+/** A line that still waits long after it should have gone did not go. This is when that is so, for one that still waits. */
+const stuckAt = (send: Send, item: Item) => send.state === "going" && item.state === "waiting" ? (item.againAt ?? send.sendAt) + SAME_STUCK_MS : undefined;
+const stuck = (send: Send, item: Item, now: number) => (stuckAt(send, item) ?? Infinity) <= now;
 const latestSend = (ctx: Pick<QueryCtx, "db">, sharedId: Id<"sharedProblems">) =>
   ctx.db.query("sharedSends").withIndex("by_shared", q => q.eq("sharedId", sharedId)).order("desc").first();
 
@@ -254,14 +255,18 @@ export const get = queryOperation({
         } } : {}),
       };
     }));
-    const send = await latestSend(ctx, sharedId), now = Date.now();
+    const send = await latestSend(ctx, sharedId);
     const items = [];
     for (const item of send?.items ?? []) {
       // A Ticket that is deleted has nothing left to show.
       if (!await ctx.db.get(item.ticketId)) continue;
       // The words stand in the Ticket even when LINE did not take them, which a big "for all" can cause itself.
       const missed = item.state === "sent" ? await lineMissed(ctx, item.ticketId, 10, send!.sendAt) : null;
-      items.push({ ticketId: item.ticketId, state: item.state, ...(item.why ? { why: item.why } : {}), ...(missed ? { missed } : {}), stuck: stuck(send!, item, now) });
+      // Nothing is written when a line gets stuck, so an open page finds out from this time.
+      const late = stuckAt(send!, item);
+      // eslint-disable-next-line local/no-clock-in-queries -- read only while a line still waits; the page goes on from stuckAt
+      const isStuck = late !== undefined && late <= Date.now();
+      items.push({ ticketId: item.ticketId, state: item.state, ...(item.why ? { why: item.why } : {}), ...(missed ? { missed } : {}), stuck: isStuck, ...(late === undefined ? {} : { stuckAt: late }) });
     }
     const by = send?.staffId ? (await ctx.db.get(send.staffId))?.name : undefined;
     return {

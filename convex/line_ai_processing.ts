@@ -177,6 +177,7 @@ export const authorizeDownload = internalJobQuery({
   name: "line_ai_processing:authorizeDownload", args: { ...lease, tokenCipher: v.string() },
   handler: async (ctx, { intakeId, leaseId, connectionRevision, tokenCipher }) => {
     const row = await ctx.db.get(intakeId);
+    // eslint-disable-next-line local/no-clock-in-queries -- the lease is checked right before each download
     const now = Date.now();
     if (!row || row.state !== "processing" || row.leaseId !== leaseId
       || (row.leaseExpiresAt ?? 0) <= now || row.expiresAt <= now) return false;

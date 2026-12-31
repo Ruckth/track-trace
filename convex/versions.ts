@@ -35,12 +35,13 @@ export const used = staffQuery({
 
 /** The page of versions, each with its number of Tickets, and the name to offer for the next. */
 export const list = staffQuery({
-  name: "versions:list", args: project,
-  handler: async (ctx, { projectId }) => {
+  name: "versions:list", args: { ...project, /** The reader's month, for the next name: any time in it. */ month: v.optional(v.number()) },
+  handler: async (ctx, { projectId, month }) => {
     await requireUsableProject(ctx, ctx.actor, projectId);
     const rows = await versionsOf(ctx, projectId, 50);
     const versions = rows.map(row => ({ versionId: row._id, name: row.name, day: row.day, note: row.note, fixes: row.fixes ?? 0 }));
-    return { next: nextVersionName(rows.map(row => row.name), Date.now()), versions };
+    // eslint-disable-next-line local/no-clock-in-queries -- only for a tab from before the screen sent its month
+    return { next: nextVersionName(rows.map(row => row.name), month ?? Date.now()), versions };
   },
 });
 

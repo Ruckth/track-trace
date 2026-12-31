@@ -107,6 +107,7 @@ export const list = staffQuery({
     const owner = await lineProject(ctx, projectId);
     if (!Number.isInteger(paginationOpts.numItems) || paginationOpts.numItems < 1 || paginationOpts.numItems > 50) throw new Error("INVALID_INPUT");
     if (!lineCaptureEnabled()) return emptyPage;
+    // eslint-disable-next-line local/no-clock-in-queries -- the words of a chat are shown until they expire, by the server's time
     const now = Date.now();
     const rows = await ctx.db.query("lineCaptureIntakes").withIndex("by_project_bucket", q => q.eq("projectId", projectId).eq("bucket", view))
       .order("desc").paginate({ ...paginationOpts, maximumRowsRead: 50 });

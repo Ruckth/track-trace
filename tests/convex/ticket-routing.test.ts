@@ -267,3 +267,18 @@ test("intake, assignment and assignment retry share one authorized inbox transac
   await t.mutation(api.ticket_routing.assign, { ...args, expectedVersion: 1, held: true });
   expect((await page(TOKEN.primary)).page).toHaveLength(2);
 });
+
+test("the settings say who can take Tickets now, and until when somebody is away", async () => {
+  const f = await routingFixture();
+  const set = (staffId: string, fields: { available: boolean; awayUntil?: number }) =>
+    f.t.mutation(api.ticket_routing.setAvailability, { token: TOKEN.owner, projectId: f.projectId, staffId, reason: "shift", ...fields });
+  await set(STAFF.primary, { available: true, awayUntil: NOW + 1000 });
+  await set(STAFF.backup, { available: false });
+  const person = async (staffId: string) => (await f.settings())!.people.find(item => item.staffId === staffId);
+  expect(await person(STAFF.primary)).toMatchObject({ active: true, available: false, acceptsAssignments: true, awayUntil: NOW + 1000 });
+  expect(await person(STAFF.backup)).toMatchObject({ available: false, acceptsAssignments: false });
+  expect(await person(STAFF.owner)).toMatchObject({ available: true });
+  vi.setSystemTime(NOW + 1000);
+  expect(await person(STAFF.primary)).toMatchObject({ available: true, awayUntil: NOW + 1000 });
+  expect(await person(STAFF.backup)).toMatchObject({ available: false });
+});

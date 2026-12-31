@@ -187,7 +187,6 @@ export function parseSelfMentions(mention: unknown, textLength: number): { hasSe
 }
 
 /** Marks around another person's tag while the text around it is tidied. */
-// eslint-disable-next-line no-control-regex
 const MARKS = /[\u0001\u0002]/g;
 
 /** `others` are kept in the words, and `tags` says where they ended up. */
@@ -213,7 +212,6 @@ function tidyText(rawText: string, spans: MentionSpan[], others: MentionSpan[] =
     .trim();
   let text = "", from = 0;
   const tags: MentionSpan[] = [];
-  // eslint-disable-next-line no-control-regex
   for (const part of normalized.split(/([\u0001\u0002])/)) {
     if (part === "\u0001") from = text.length;
     else if (part === "\u0002") tags.push({ start: from, end: text.length });
