@@ -175,6 +175,7 @@ export const listTeam = ownerQuery({
       staff: members.sort((a, b) => a.name.localeCompare(b.name)),
       invitations: invitations.map((invite) => ({
         invitationId: invite._id, email: invite.email, role: invite.role, expiresAt: invite.expiresAt,
+        // eslint-disable-next-line local/no-clock-in-queries -- the page goes on from expiresAt; accepting checks again
         expired: invite.expiresAt <= Date.now(),
       })),
     };
@@ -441,7 +442,11 @@ export const listCustomerInvitations = ownerQuery({
   handler: async (ctx, args) => {
     if (!await activeDeploymentProject(ctx, args.projectId)) throw new Error("PROJECT_NOT_FOUND");
     const rows = await ctx.db.query("projectInvitations").withIndex("by_project", (q) => q.eq("projectId", args.projectId).eq("status", "pending")).order("desc").take(50);
-    return rows.map(({ _id, label, businessId, expiresAt, createdAt }) => ({ invitationId: _id, label, businessId, expiresAt, expired: expiresAt <= Date.now(), createdAt }));
+    return rows.map(({ _id, label, businessId, expiresAt, createdAt }) => ({
+      invitationId: _id, label, businessId, expiresAt, createdAt,
+      // eslint-disable-next-line local/no-clock-in-queries -- the page goes on from expiresAt; accepting checks again
+      expired: expiresAt <= Date.now(),
+    }));
   },
 });
 

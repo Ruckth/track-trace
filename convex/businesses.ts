@@ -133,7 +133,7 @@ export const find = staffQuery({
 const FIXED = 100;
 export const get = staffQuery({
   name: "businesses:get",
-  args: { projectId: v.id("projects"), businessId: v.string() },
+  args: { projectId: v.id("projects"), businessId: v.string(), /** The reader's month: any time in it. */ month: v.optional(v.number()) },
   handler: async (ctx, args) => {
     const { projectId } = args, businessId = ctx.db.normalizeId("businesses", args.businessId);
     await requireProject(ctx, projectId);
@@ -141,11 +141,13 @@ export const get = staffQuery({
     const link = await linkOf(ctx, projectId, businessId);
     const business = link && await ctx.db.get(businessId);
     if (!business) return null;
+    // eslint-disable-next-line local/no-clock-in-queries -- only for a tab from before the screen sent its month
+    const month = monthStart(args.month ?? Date.now());
     const [people, chats, closed] = await Promise.all([
       ctx.db.query("customers").withIndex("by_business", q => q.eq("businessId", businessId)).take(CUSTOMERS_LIMIT.people),
       ctx.db.query("lineChats").withIndex("by_business", q => q.eq("businessId", businessId)).take(50),
       ctx.db.query("tickets").withIndex("by_business_done", q => q.eq("businessId", businessId).eq("projectId", projectId)
-        .eq("lifecycle", "active").eq("status", "done").gte("doneAt", monthStart(Date.now()))).take(FIXED),
+        .eq("lifecycle", "active").eq("status", "done").gte("doneAt", month)).take(FIXED),
     ]);
     // A Request closed after the customer's no was not fixed.
     const fixed = closed.filter(ticket => !declinedClose(ticket));

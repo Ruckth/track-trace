@@ -360,3 +360,20 @@ test("a Request the customer said no to is never part of Fixed for all", async (
   expect((await f.ticket(second)).status).toBe("in_progress");
   expect(await f.messages(second)).toEqual([]);
 });
+
+test("a line that still waits says when it will be stuck, so an open page needs no new answer", async () => {
+  const f = await setup();
+  const sendId = await f.press({ kind: "reply", body: WORDS });
+  const item = async () => (await f.page()).send!.items[0];
+  // It can still be taken back.
+  expect(await item()).toMatchObject({ state: "waiting", stuck: false });
+  expect(await item()).not.toHaveProperty("stuckAt");
+  await f.t.run(({ db }) => db.patch(sendId, { state: "going" }));
+  const stuckAt = (await f.page()).send!.sendAt + 60_000;
+  expect(await item()).toMatchObject({ stuck: false, stuckAt });
+  vi.setSystemTime(stuckAt);
+  expect(await item()).toMatchObject({ stuck: true, stuckAt });
+  await f.t.run(async ({ db }) => db.patch(sendId, { items: (await db.get(sendId))!.items.map(row => ({ ...row, state: "sent" as const })) }));
+  expect(await item()).toMatchObject({ state: "sent", stuck: false });
+  expect(await item()).not.toHaveProperty("stuckAt");
+});

@@ -167,6 +167,7 @@ export const listSuggestions = queryOperation({
     await requireRoutingStaff(ctx, ctx.session);
     await requireUsableProject(ctx, ctx.actor, projectId);
     const policy = await currentRoutingPolicy(ctx, projectId);
+    // eslint-disable-next-line local/no-clock-in-queries -- a suggestion ends by the server's time, as when it is accepted; the page drops it at expiresAt
     const now = Date.now();
     if (!Number.isInteger(paginationOpts.numItems) || paginationOpts.numItems < 1 || paginationOpts.numItems > 50) throw new Error("INVALID_INPUT");
     const page = await ctx.db.query("ticketRoutingSuggestions").withIndex("by_review", q =>

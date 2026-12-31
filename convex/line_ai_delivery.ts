@@ -53,6 +53,7 @@ export const authorize = internalJobQuery({
   name: "line_ai_delivery:authorize", args: { ...lease, tokenCipher: v.string() },
   handler: async (ctx, { replyId, leaseId, tokenCipher }) => {
     const row = await ctx.db.get(replyId);
+    // eslint-disable-next-line local/no-clock-in-queries -- the lease and the time to send are checked right before the send
     const now = Date.now();
     if (!row || row.state !== "pending" || row.leaseId !== leaseId
       || (row.leaseExpiresAt ?? 0) <= now || row.expiresAt <= now) return false;

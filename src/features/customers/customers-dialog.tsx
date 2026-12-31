@@ -21,6 +21,7 @@ import { formatRelativeTime } from "@/lib/relative-time";
 import { useStaffCopy } from "@/lib/staff-copy";
 import type { ProjectSummary } from "@/lib/types";
 import { useMinute } from "@/lib/use-minute";
+import { monthStart } from "../../../shared/customer-report";
 import { businessNameKey, CUSTOMERS_LIMIT } from "../../../shared/customers";
 import { formatTicketNumber } from "../../../shared/ticket-numbers";
 import { useCustomer, useCustomerActions, useCustomerLatest, useCustomersWithEverybody, usePeopleActions, type CustomerPage, type CustomerRow } from "./adapters/customers";
@@ -48,7 +49,7 @@ export function CustomersDialog({ project, owner, first, close, showTickets, ope
   const copy = useCustomersCopy();
   const [open, setOpen] = useState(first);
   const [renaming, setRenaming] = useState(false);
-  const customer = useCustomer(project._id, open);
+  const customer = useCustomer(project._id, open, monthStart(useMinute()));
   // The notice that the Project was made names its next step, which is here.
   useEffect(() => { toast.dismiss("project-created"); }, []);
   const back = () => {

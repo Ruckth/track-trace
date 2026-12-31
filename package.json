@@ -37,7 +37,7 @@
     "browser:evidence": "tsx scripts/browser-evidence-cli.ts",
     "pages:build": "node scripts/pages/build-client.mjs",
     "check:arch": "pnpm test:one tests/architecture.test.ts tests/function_policies.test.ts",
-    "lint": "eslint \"src/**/*.{ts,tsx}\" --max-warnings=0",
+    "lint": "eslint \"src/**/*.{ts,tsx}\" \"convex/**/*.ts\" --max-warnings=0",
     "test:mutation": "node scripts/test-ticket-mutations.mjs",
     "test:retention-model": "sh verification/tla/run.sh",
     "ux:audit": "tsx --tsconfig tsconfig.test.json scripts/ux-audit/record.mjs",

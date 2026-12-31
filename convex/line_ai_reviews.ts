@@ -55,6 +55,7 @@ export const list = staffQuery({
   handler: async (ctx, { projectId, paginationOpts }) => {
     if (!await lineAiReleaseEnabled(ctx)) return emptyPage;
     await lineProject(ctx, projectId);
+    // eslint-disable-next-line local/no-clock-in-queries -- the words of a chat are shown until they expire, by the server's time
     const now = Date.now();
     const rows = await ctx.db.query("lineAiDrafts").withIndex("by_project_review_state",
       q => q.eq("projectId", projectId).eq("state", "review")).order("desc")
@@ -88,6 +89,7 @@ export const listReplies = staffQuery({
     await lineProject(ctx, projectId);
     const rows = await ctx.db.query("lineAiReplies").withIndex("by_project", q => q.eq("projectId", projectId))
       .order("desc").paginate(boundedPage(paginationOpts));
+    // eslint-disable-next-line local/no-clock-in-queries -- the server decides how long a reply may still go; retryReply checks again
     const now = Date.now();
     return { ...rows, page: await Promise.all(rows.page.map(row => replyReceipt(ctx, row, now))) };
   },

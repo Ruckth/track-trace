@@ -16,9 +16,9 @@ export const useCustomersFound = (projectId: Id<"projects">, search: string) => 
 /** Customers of other Projects whose name starts like this. */
 export const useCustomersElsewhere = (projectId: Id<"projects">, search: string) => useQuery(api.businesses.elsewhere, search ? { projectId, search } : "skip");
 
-/** One customer in this Project. Null when it is not one of its customers. */
-export const useCustomer = (projectId: Id<"projects">, businessId: string | undefined) =>
-  useQuery(api.businesses.get, businessId ? { projectId, businessId } : "skip");
+/** One customer in this Project, with what was fixed in the month. Null when it is not one of its customers. */
+export const useCustomer = (projectId: Id<"projects">, businessId: string | undefined, month: number) =>
+  useQuery(api.businesses.get, businessId ? { projectId, businessId, month } : "skip");
 export type CustomerPage = NonNullable<ReturnType<typeof useCustomer>>;
 
 /** The newest Tickets of one customer. */

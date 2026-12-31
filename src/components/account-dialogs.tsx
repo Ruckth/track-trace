@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import { CircleCheck, CircleHelp, Copy, KeyRound, Printer } from "lucide-react";
 import { useChangePassword, useConfirmRecoveryEnrollment, useCreateRecoveryCode, useTeamAdministration } from "@/app/adapter";
 import { PrivacyNoticeLink } from "@/components/privacy-notice-link";
-import { useInvitationLink } from "@/components/use-invitation-link";
+import { useInvitationLink, withExpiry } from "@/components/use-invitation-link";
 import { PasswordInput } from "@/components/auth-screens";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm";
@@ -15,6 +15,7 @@ import { Select } from "@/components/ui/select";
 import { PictureSteps } from "@/components/ui/picture-steps";
 import { Rows, Section } from "@/components/ui/section";
 import { localizeError, useI18n } from "@/lib/i18n";
+import { useMinute } from "@/lib/use-minute";
 import { staffGoogleChangeIntent } from "../../shared/staff-google-change";
 import { staffInvitationIntent } from "../../shared/staff-invitation-intent";
 
@@ -193,6 +194,7 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
   const { t } = useI18n();
   const { ask, prompt } = useConfirm();
   const admin = useTeamAdministration(true);
+  const invitations = withExpiry(admin.team?.invitations ?? [], useMinute());
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "owner">("staff");
   const [link, setLink] = useInvitationLink(admin.team?.invitations);
@@ -346,10 +348,10 @@ export function TeamAdministration({ ownerStaffId }: { ownerStaffId: string }) {
           </li>)}
         </Rows>}
       </section>
-      {admin.team?.invitations.length ? <section aria-labelledby="pending-invites-heading">
+      {invitations.length ? <section aria-labelledby="pending-invites-heading">
         <h3 id="pending-invites-heading" className="mb-2 font-medium">{t("pendingInvites")}</h3>
         <Rows>
-          {admin.team.invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+          {invitations.map(invite => <li key={invite.invitationId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span>{invite.email} · {t(invite.role === "owner" ? "roleOwner" : "roleStaff")}{invite.expired ? ` · ${t("expired")}` : ""}</span>
             <span className="flex gap-1">
               <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {

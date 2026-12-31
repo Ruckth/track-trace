@@ -180,7 +180,6 @@ export type AuthMethodCtx = MutationCtx & { convexAuth: AuthHelpers };
 export type MethodBuilders = { authMutation: (fn: {
   args: PropertyValidators;
   // The package's builder is generic over its Profile; the handler ctx is ours.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   handler: (ctx: any, args: any) => unknown;
 }) => object };
 

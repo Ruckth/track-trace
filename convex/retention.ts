@@ -331,6 +331,7 @@ export const diagnostics = staffQuery({
   name: "retention:diagnostics",
   args: { view: v.union(v.literal("failed"), v.literal("pending"), v.literal("expired")), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args) => {
+    // eslint-disable-next-line local/no-clock-in-queries -- a lease ends by the server's time, and observedAt says when that was
     const now = Date.now();
     await requireLegacyAccess(ctx);
     const pagination = { ...args.paginationOpts, numItems: Math.max(1, Math.min(25, args.paginationOpts.numItems)) };

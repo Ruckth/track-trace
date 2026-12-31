@@ -152,15 +152,18 @@ export function SameSent({ view }: { view: SharedView }) {
   const send = view.send!;
   const [now, setNow] = useState(Date.now);
   const waiting = send.state === "waiting";
+  // Nothing is written when a line gets stuck, so the page looks at the time itself.
+  const stuck = (item: typeof send.items[number]) => item.stuck || (item.stuckAt ?? Infinity) <= now;
+  const sending = send.items.some(item => item.state === "waiting" && !stuck(item));
+  const ticks = waiting || (send.state === "going" && sending);
   useEffect(() => {
-    if (!waiting) return;
+    if (!ticks) return;
     const timer = setInterval(() => setNow(Date.now()), 500);
     return () => clearInterval(timer);
-  }, [waiting]);
+  }, [ticks]);
   const what = send.what.kind === "reply" ? send.what.body : send.what.kind === "day" ? shortDay(send.what.day, language) : send.what.closing?.changed;
   const run = (action: () => Promise<unknown>) => { setError(""); void action().catch(failure => setError(copy.say(failure))); };
   const done = send.items.filter(item => item.state === "sent").length;
-  const sending = send.items.some(item => item.state === "waiting" && !item.stuck);
 
   return <Section className="space-y-1.5">
     <p className="text-sm [overflow-wrap:anywhere]"><span className="font-semibold">{copy[send.what.kind]}</span>{what && ` · ${what}`}
@@ -171,11 +174,11 @@ export function SameSent({ view }: { view: SharedView }) {
         : send.state === "undone" ? copy.undone : sending ? copy.sending : copy.sent(done, send.items.length)}
     </div>
     {send.state === "going" && <ul className="space-y-1 empty:hidden">
-      {send.items.filter(item => item.state === "refused" || item.stuck || item.missed).map(item => {
+      {send.items.filter(item => item.state === "refused" || stuck(item) || item.missed).map(item => {
         const ticket = view.tickets.find(row => row.id === item.ticketId);
         return <li key={item.ticketId} className="flex flex-wrap items-center gap-x-2 text-sm">
           <span className="tabular-nums">{ticket?.ref}</span>
-          <span className="text-destructive">{item.missed ? copy.lineMissed[item.missed] : item.stuck ? copy.waits : copy.why_[item.why!] ?? copy.failed}</span>
+          <span className="text-destructive">{item.missed ? copy.lineMissed[item.missed] : stuck(item) ? copy.waits : copy.why_[item.why!] ?? copy.failed}</span>
           {!item.missed && item.why !== "SAME_MOVED" && <Button type="button" size="sm" variant="outline" aria-label={`${copy.again} · ${ticket?.ref ?? ""}`}
             onClick={() => run(() => retry({ sendId: send.id, ticketId: item.ticketId }))}>{copy.again}</Button>}
         </li>;

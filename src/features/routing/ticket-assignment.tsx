@@ -16,8 +16,9 @@ import { localizeError, useI18n, type Language } from "@/lib/i18n";
 import { ticketHistoryCopy } from "@/lib/ticket-history-copy";
 import type { Ticket } from "@/lib/types";
 import { useUndoableChange } from "@/features/tickets/last-change-line";
+import { useMinute } from "@/lib/use-minute";
 import { cn } from "@/lib/utils";
-import type { TicketRoutingClassification } from "../../../shared/ticket-routing";
+import { takesTickets, type TicketRoutingClassification } from "../../../shared/ticket-routing";
 import { type RoutingSettings, useRoutingActions, useRoutingAssignment, useRoutingSettings } from "./adapters/convex";
 import { useRoutingCopy, type RoutingCopy } from "./routing-copy";
 import { RoutingClassificationFields } from "./ticket-routing-fields";
@@ -57,10 +58,13 @@ function assignmentSummary(assignment: Assignment, settings: RoutingSettings, co
 }
 
 /** Who the Ticket can go to: available people, within the area's roster when it has one, and yourself first. */
-function eligibleFor(settings: RoutingSettings, area?: string) {
+export function eligibleFor(settings: Pick<RoutingSettings, "people" | "staffId"> & { policy: Pick<RoutingSettings["policy"], "areas"> }, area: string | undefined, now: number) {
   const active = settings.policy.areas.find(item => item.code === area && item.active);
   const roster = active && [...active.primary, ...active.fallback];
-  return settings.people.filter(person => person.available && (!area || roster?.includes(person.staffId)))
+  // Nothing is written when somebody is back, so an open page finds out from the time.
+  const available = (person: RoutingSettings["people"][number]) => person.available
+    || person.active && takesTickets({ available: person.acceptsAssignments, awayUntil: person.awayUntil }, now);
+  return settings.people.filter(person => available(person) && (!area || roster?.includes(person.staffId)))
     .sort((a, b) => Number(b.staffId === settings.staffId) - Number(a.staffId === settings.staffId));
 }
 
@@ -72,12 +76,13 @@ export function TicketAssignmentButton({ ticket, open, onToggle }: { ticket: Tic
   const routing = useRoutingCopy();
   const { assign, undoAssign } = useRoutingActions();
   const change = useUndoableChange(ticket);
+  const now = useMinute();
   const [busy, setBusy] = useState(false);
   if (!settings || !assignment) return null;
   const { area, assignee } = assignmentSummary(assignment, settings, routing, language);
   const text = [assignee, area].filter(Boolean).join(" · ");
   const current = assignment.value?.assignee ?? "";
-  const people = eligibleFor(settings, assignment.value?.area);
+  const people = eligibleFor(settings, assignment.value?.area, now);
 
   async function choose(next: string) {
     if (busy || !assignment || next === current) return;
@@ -140,7 +145,7 @@ function AssignmentEditor({ ticket, assignment, settings }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const summary = assignmentSummary(assignment, settings, copy, language);
-  const eligible = eligibleFor(settings, area);
+  const eligible = eligibleFor(settings, area, useMinute());
   const args = { ticketId: ticket._id, expectedVersion: assignment.version };
 
   async function run(work: () => Promise<string>) {

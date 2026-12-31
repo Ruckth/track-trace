@@ -3,6 +3,10 @@ export const ROUTING_LIMITS = {
   suggestionMs: 24 * 60 * 60 * 1000,
 } as const;
 
+/** Whether somebody can be given Tickets at this time. The server asks it for every assignment, the screen for whom it offers. */
+export const takesTickets = (state: { available?: boolean; awayUntil?: number } | null, now: number) =>
+  state?.available !== false && (state?.awayUntil ?? 0) <= now;
+
 type Codes = { product?: string; symptom?: string; restricted: boolean; reviewed: boolean };
 type Rule = { product: string; symptom: string; area: string };
 

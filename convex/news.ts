@@ -20,6 +20,7 @@ export const mine = customerQuery({
     const customerId = assertCustomerActor(ctx.actor), reader = { customerId, businessId: ctx.actor.businessId };
     if (!await findUsableProject(ctx, ctx.actor, projectId)) return [];
     const member = await membershipOf(ctx, projectId, customerId);
+    // eslint-disable-next-line local/no-clock-in-queries -- the server decides how long news is shown, not the customer's device
     const now = Date.now(), today = bangkokDay(now);
     // News for others and news taken back are passed over before the count, so they push nothing of this person's out.
     const published: Doc<"lineNotices">[] = [];
